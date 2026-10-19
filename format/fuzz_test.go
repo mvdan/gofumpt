@@ -137,6 +137,23 @@ func fuzzUnsupported(src []byte) string {
 			}
 		}
 	}
+	for _, decl := range file.Decls {
+		decl, ok := decl.(*ast.GenDecl)
+		if !ok || decl.Lparen.IsValid() {
+			continue
+		}
+		// Joining lone top-level declarations moves their comments to a new
+		// column, and go/printer indents a block comment's lines by its column.
+		endLine := fset.Position(decl.End()).Line
+		if slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool {
+			return group.Pos() > decl.TokPos && fset.Position(group.Pos()).Line <= endLine &&
+				slices.ContainsFunc(group.List, func(c *ast.Comment) bool {
+					return strings.Contains(c.Text, "\n")
+				})
+		}) {
+			return "multi-line block comment in a lone top-level declaration"
+		}
+	}
 	reason := ""
 	imports := make(map[string]bool)
 	ast.Inspect(file, func(node ast.Node) bool {
