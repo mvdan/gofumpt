@@ -317,6 +317,44 @@ var (
 
 	r = 1
 )
+
+func _() {
+	var (
+		// comment above the spec
+		q int
+	)
+	var (
+		/* comment */ p int
+	)
+	_, _ = p, q
+}
+
+type T int; var (
+	// comment after a declaration
+	o = 1
+)
+
+func _() {
+	n := 1; var (
+		// comment after a statement
+		m int
+	)
+	if true { var (
+		// comment after a brace
+		l int
+	)
+	}
+label: var (
+		// comment after a label
+		k int
+	)
+	switch {
+	case true: var (
+		// comment after a case
+		j int
+	)
+	}
+}
 -- doc.go.golden --
 package p
 
@@ -357,6 +395,36 @@ var (
 */
 
 var r = 1
+
+func _() {
+	// comment above the spec
+	var q int
+	/* comment */ var p int
+	_, _ = p, q
+}
+
+type T int
+
+// comment after a declaration
+var o = 1
+
+func _() {
+	n := 1
+	// comment after a statement
+	var m int
+	if true {
+		// comment after a brace
+		var l int
+	}
+label:
+	// comment after a label
+	var k int
+	switch {
+	case true:
+		// comment after a case
+		var j int
+	}
+}
 -- trailing.go --
 package p
 

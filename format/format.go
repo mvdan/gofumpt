@@ -573,7 +573,8 @@ func (f *fumpter) removeLinesBetween(from, to token.Pos) {
 
 // removeParens unwraps a single-spec var group like "var (\n\tx = 1\n)" into a
 // lone "var x = 1". It only acts on such groups without a doc comment.
-func (f *fumpter) removeParens(node *ast.GenDecl) {
+// prevEnd is where any code before the declaration ends.
+func (f *fumpter) removeParens(node *ast.GenDecl, prevEnd token.Pos) {
 	if node.Tok != token.VAR || len(node.Specs) != 1 ||
 		!node.Lparen.IsValid() || node.Doc != nil {
 		return
@@ -602,6 +603,12 @@ func (f *fumpter) removeParens(node *ast.GenDecl) {
 			// Like the parser does for a lone spec.
 			node.Specs[0].(*ast.ValueSpec).Doc = nil
 		}
+		// The keyword and paren go away, so join their line with the first
+		// comment's, starting a line at the keyword if code precedes it.
+		if f.Line(prevEnd) == f.Line(node.TokPos) {
+			f.addNewline(node.TokPos)
+		}
+		f.removeLines(f.Line(node.TokPos), f.Line(comments[0].Pos()))
 		node.TokPos = specPos
 		i := slices.Index(f.astFile.Comments, comments[0])
 		f.astFile.Comments = slices.Replace(f.astFile.Comments, i, i+len(comments), groups...)
@@ -839,11 +846,14 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		f.matchBraceLines(node)
 
 		// Prepare for the joining below, which compares line spans.
+		prevEnd := node.Name.End()
 		for _, decl := range node.Decls {
+			// Unwrapping moves the declaration's end.
+			declEnd := decl.End()
 			if decl, ok := decl.(*ast.GenDecl); ok {
 				// Unwrap single-spec var groups, so an adjacent var line
 				// and var group merge in one pass.
-				f.removeParens(decl)
+				f.removeParens(decl, prevEnd)
 				// go/printer prints some lone declarations spanning multiple
 				// source lines on one line, such as "var\nx =\n\t1".
 				// Print the spec alone, as the decl's doc would add lines.
@@ -854,6 +864,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 					f.removeLines(f.Line(decl.Pos()), f.Line(decl.End()))
 				}
 			}
+			prevEnd = declEnd
 		}
 
 		// Join contiguous lone var/const/import lines.
@@ -997,7 +1008,14 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 
 	case *ast.DeclStmt:
 		decl, ok := node.Decl.(*ast.GenDecl)
-		if !ok || decl.Tok != token.VAR || len(decl.Specs) != 1 {
+		if !ok {
+			break
+		}
+		// Single var declarations shouldn't use parentheses, unless
+		// there's a comment on the grouped declaration.
+		// Top-level ones are unwrapped with the file.
+		f.removeParens(decl, stmtPrevEnd(c))
+		if decl.Tok != token.VAR || len(decl.Specs) != 1 {
 			break // e.g. const name = "value"
 		}
 		spec := decl.Specs[0].(*ast.ValueSpec)
@@ -1032,10 +1050,6 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		if node.Tok == token.IMPORT && node.Lparen.IsValid() {
 			f.joinStdImports(node)
 		}
-
-		// Single var declarations shouldn't use parentheses, unless
-		// there's a comment on the grouped declaration.
-		f.removeParens(node)
 
 	case *ast.InterfaceType:
 		if len(node.Methods.List) > 0 {
@@ -1596,6 +1610,27 @@ func (f *fumpter) stmts(list []ast.Stmt) {
 		}
 		f.removeLinesBetween(as.End(), ifs.Pos())
 	}
+}
+
+// stmtPrevEnd returns the end of the previous statement in the cursor's
+// statement list, or of the token opening that list.
+func stmtPrevEnd(c *astutil.Cursor) token.Pos {
+	var list []ast.Stmt
+	var open token.Pos
+	switch parent := c.Parent().(type) {
+	case *ast.BlockStmt:
+		list, open = parent.List, parent.Lbrace
+	case *ast.CaseClause:
+		list, open = parent.Body, parent.Colon
+	case *ast.CommClause:
+		list, open = parent.Body, parent.Colon
+	case *ast.LabeledStmt:
+		open = parent.Colon
+	}
+	if i := c.Index(); i > 0 {
+		return list[i-1].End()
+	}
+	return open
 }
 
 func identEqual(expr ast.Expr, name string) bool {
