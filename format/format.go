@@ -584,7 +584,6 @@ func (f *fumpter) removeParens(node *ast.GenDecl) {
 	if comments := f.commentsBetween(node.TokPos, specPos); len(comments) > 0 {
 		// The comments now go before the declaration, so group them as the
 		// parser would. Those right above the spec become its doc.
-		node.TokPos = specPos
 		var groups []*ast.CommentGroup
 		for _, group := range comments {
 			if n := len(groups); n > 0 && f.Line(group.Pos()) <= f.Line(groups[n-1].End())+1 {
@@ -593,13 +592,19 @@ func (f *fumpter) removeParens(node *ast.GenDecl) {
 				groups = append(groups, group)
 			}
 		}
-		i := slices.Index(f.astFile.Comments, comments[0])
-		f.astFile.Comments = slices.Replace(f.astFile.Comments, i, i+len(comments), groups...)
-		if last := groups[len(groups)-1]; f.Line(last.End())+1 == f.Line(specPos) {
-			node.Doc = last
+		if doc := groups[len(groups)-1]; f.Line(doc.End())+1 == f.Line(specPos) {
+			// go/printer reformats a lone multi-line general comment as a
+			// doc, which may need more lines than formatDocComment can add.
+			if len(doc.List) == 1 && strings.Contains(doc.List[0].Text, "\n") {
+				return
+			}
+			node.Doc = doc
 			// Like the parser does for a lone spec.
 			node.Specs[0].(*ast.ValueSpec).Doc = nil
 		}
+		node.TokPos = specPos
+		i := slices.Index(f.astFile.Comments, comments[0])
+		f.astFile.Comments = slices.Replace(f.astFile.Comments, i, i+len(comments), groups...)
 	} else {
 		f.removeLines(f.Line(node.TokPos), f.Line(specPos))
 	}

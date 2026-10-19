@@ -302,6 +302,21 @@ var ( // paren comment
 var /* paren comment */ ( //unspaced comment
 	s = 1
 )
+
+var (
+	/*
+	   general comment
+	*/
+	t = 1
+)
+
+var (
+	/*
+	   detached general comment
+	*/
+
+	r = 1
+)
 -- doc.go.golden --
 package p
 
@@ -329,6 +344,19 @@ var u = 1
 
 /* paren comment */ //unspaced comment
 var s = 1
+
+var (
+	/*
+	   general comment
+	*/
+	t = 1
+)
+
+/*
+   detached general comment
+*/
+
+var r = 1
 -- trailing.go --
 package p
 
