@@ -1787,15 +1787,18 @@ func (f *fumpter) shouldMergeAdjacentFields(f1, f2 *ast.Field) bool {
 	//
 	// Note that we could in theory use go/types here, but in practice gofumpt
 	// needs to be fast, hence it shouldn't rely on expensive typechecking.
-	if reflect.TypeOf(f1.Type) != reflect.TypeOf(f2.Type) {
+	//
+	// go/printer drops any parentheses around a parameter's type.
+	t1, t2 := ast.Unparen(f1.Type), ast.Unparen(f2.Type)
+	if reflect.TypeOf(t1) != reflect.TypeOf(t2) {
 		return false
 	}
 	emptyFset := token.NewFileSet()
 	var b1, b2 bytes.Buffer
-	if err := format.Node(&b1, emptyFset, f1.Type); err != nil {
+	if err := format.Node(&b1, emptyFset, t1); err != nil {
 		return false
 	}
-	if err := format.Node(&b2, emptyFset, f2.Type); err != nil {
+	if err := format.Node(&b2, emptyFset, t2); err != nil {
 		return false
 	}
 	return bytes.Equal(b1.Bytes(), b2.Bytes())

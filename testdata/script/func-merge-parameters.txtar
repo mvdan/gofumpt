@@ -129,9 +129,13 @@ package p
 func mergeParens(x (int), y int) {}
 
 func mergeNestedParens(x []((int)), y []int) {}
+
+func mergeKeptParens(x ([]int), y []int) {}
 -- parens.go.golden --
 package p
 
 func mergeParens(x, y int) {}
 
 func mergeNestedParens(x, y []int) {}
+
+func mergeKeptParens(x, y []int) {}
