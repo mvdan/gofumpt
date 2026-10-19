@@ -609,8 +609,10 @@ func (f *fumpter) removeParens(node *ast.GenDecl) {
 		// become an inline comment, and keep the closing paren on a line
 		// of its own, so that the comments do not become the next
 		// declaration's doc.
+		// Only join empty lines, as go/printer counts a block comment's
+		// lines from its text.
 		f.addNewline(node.Rparen)
-		f.removeLines(f.Line(specEnd)+1, f.Line(node.Rparen)-1)
+		f.removeLinesBetween(specEnd, node.Rparen)
 	} else {
 		f.removeLines(f.Line(specEnd), f.Line(node.Rparen))
 	}

@@ -311,6 +311,13 @@ var (
 	a = 1
 	/* b */)
 var c = 3
+
+var (
+	d = 1
+	/*
+	e */
+)
+var f = 3
 -- trailing.go.golden --
 package p
 
@@ -325,3 +332,10 @@ var a = 1
 /* b */
 
 var c = 3
+
+var d = 1
+
+/*
+	e */
+
+var f = 3
