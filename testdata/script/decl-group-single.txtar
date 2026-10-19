@@ -285,6 +285,13 @@ var ( //
 //
 w = 1
 )
+
+var ( // paren comment
+
+//unspaced comment
+
+v = 1
+)
 -- doc.go.golden --
 package p
 
@@ -298,6 +305,12 @@ var z = 1
 var y = 1
 
 var w = 1
+
+// paren comment
+
+// unspaced comment
+
+var v = 1
 -- trailing.go --
 package p
 

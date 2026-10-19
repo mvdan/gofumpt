@@ -302,14 +302,12 @@ func (f *fumpter) docTokens(docs map[*ast.CommentGroup]**ast.CommentGroup) map[t
 			docs[*doc] = doc
 		}
 	}
+	var keywords []*ast.GenDecl
 	ast.Inspect(f.astFile, func(node ast.Node) bool {
 		if node != nil {
-			// An identifier is the last node visited at its position,
-			// and joinStdImports may move imports onto the "import" keyword.
+			// An identifier is the last node visited at its position.
 			_, ident := node.(*ast.Ident)
-			if _, ok := tokens[node.Pos()]; !ok || ident {
-				tokens[node.Pos()] = !ident
-			}
+			tokens[node.Pos()] = !ident
 		}
 		switch node := node.(type) {
 		case *ast.File:
@@ -328,7 +326,7 @@ func (f *fumpter) docTokens(docs map[*ast.CommentGroup]**ast.CommentGroup) map[t
 			tokens[node.Rbrace] = true
 		case *ast.GenDecl:
 			addDoc(&node.Doc)
-			tokens[node.TokPos] = node.Tok != token.IMPORT
+			keywords = append(keywords, node)
 			tokens[node.Rparen] = true
 		case *ast.CallExpr:
 			tokens[node.Rparen] = true
@@ -345,6 +343,11 @@ func (f *fumpter) docTokens(docs map[*ast.CommentGroup]**ast.CommentGroup) map[t
 		}
 		return true
 	})
+	// Set last, as removeParens and joinStdImports may put a keyword
+	// and a spec at the same position.
+	for _, decl := range keywords {
+		tokens[decl.TokPos] = decl.Tok != token.IMPORT
+	}
 	return tokens
 }
 
