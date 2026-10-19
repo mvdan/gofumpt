@@ -1445,8 +1445,16 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			// multiple lines, such as a parenthesized declaration,
 			// or a func whose body is too long or holds a switch.
 			multi := f.Line(pos) < f.Line(decl.End()-1) || !f.printsOnOneLine(decl)
-			if multi && lastMulti && f.Line(effectiveEnd)+1 == f.Line(pos) {
-				f.addNewline(effectiveEnd)
+			if multi && lastMulti && f.Line(effectiveEnd)+1 >= f.Line(pos) {
+				sameLine := f.Line(effectiveEnd) == f.Line(pos)
+				// Inside a block comment's "*/" if it ends at pos, as
+				// go/printer counts a comment's lines from its text.
+				f.addNewline(min(effectiveEnd, pos-1))
+				if sameLine {
+					// go/printer moves the declaration to a new line,
+					// so add another.
+					f.addNewline(pos)
+				}
 			}
 
 			lastMulti = multi

@@ -71,6 +71,34 @@ var (
 var v2 = []int{
 	2,
 }
+
+func sameLine1() {
+	println()
+}; func sameLine2() {
+	println()
+}
+
+func nextLine1() {
+	println()
+}
+	/* doc
+	   more */ func nextLine2() {
+	println()
+}
+
+func comment1() {
+	println()
+}/* trailing
+comment */func comment2() {
+	println()
+}
+
+var comment3 = []int{
+	1,
+}/* trailing
+comment */var comment4 = []int{
+	2,
+}
 -- foo.go.golden --
 package p
 
@@ -118,6 +146,41 @@ var v1 = []int{
 } // trailing comment
 
 var v2 = []int{
+	2,
+}
+
+func sameLine1() {
+	println()
+}
+
+func sameLine2() {
+	println()
+}
+
+func nextLine1() {
+	println()
+}
+
+/* doc
+   more */func nextLine2() {
+	println()
+}
+
+func comment1() {
+	println()
+} /* trailing
+comment */
+
+func comment2() {
+	println()
+}
+
+var comment3 = []int{
+	1,
+} /* trailing
+comment */
+
+var comment4 = []int{
 	2,
 }
 -- header.go --
