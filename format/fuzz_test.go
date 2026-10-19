@@ -137,6 +137,11 @@ func fuzzUnsupported(src []byte) string {
 			}
 		}
 	}
+	// The rules expect comments after the package clause's line to be
+	// separate from it, but go/printer may move them onto that line.
+	if len(file.Decls) > 0 && fset.Position(file.Decls[0].Pos()).Line == fset.Position(file.Name.End()).Line {
+		return "declaration on the package clause's line"
+	}
 	for _, decl := range file.Decls {
 		decl, ok := decl.(*ast.GenDecl)
 		if !ok || decl.Lparen.IsValid() {
