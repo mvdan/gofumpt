@@ -1,9 +1,13 @@
-# TODO: Indent nested call arguments separately when their closing tokens
-# are on different lines.
 exec gofumpt -w input.go
 cmp input.go input.go.golden
 
 exec gofumpt -d input.go.golden
+! stdout .
+
+exec gofumpt -extra=balance_calls -w input-extra.go
+cmp input-extra.go input-extra.go.golden
+
+exec gofumpt -extra=balance_calls -d input-extra.go.golden
 ! stdout .
 
 -- input.go --
@@ -45,20 +49,23 @@ func _() {
 package p
 
 func _() {
-	_ = outer(prefix, inner(
-		value,
-	),
+	_ = outer(prefix,
+		inner(
+			value,
+		),
 		suffix,
 	)
 
-	_ = outer(prefix, inner(
-		value,
-	),
+	_ = outer(prefix,
+		inner(
+			value,
+		),
 		suffix)
 
-	_ = outer(prefix, map[string]int{
-		"value": 1,
-	},
+	_ = outer(prefix,
+		map[string]int{
+			"value": 1,
+		},
 		suffix)
 
 	_ = outer(prefix, inner(
@@ -75,4 +82,22 @@ func _() {
 		),
 		suffix,
 	)
+}
+-- input-extra.go --
+package p
+
+func _() {
+	_ = outer(prefix, inner(
+		value),
+		suffix)
+}
+-- input-extra.go.golden --
+package p
+
+func _() {
+	_ = outer(prefix,
+		inner(
+			value,
+		),
+		suffix)
 }

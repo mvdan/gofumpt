@@ -1364,10 +1364,12 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			}
 		}
 
-	// In a multi-line call, if the opening parenthesis is at the end of a
-	// line, the closing parenthesis should be at the start of a line.
-	// See https://github.com/mvdan/gofumpt/issues/74.
 	case *ast.CallExpr:
+		f.indentNestedArgs(node)
+
+		// In a multi-line call, if the opening parenthesis is at the end of a
+		// line, the closing parenthesis should be at the start of a line.
+		// See https://github.com/mvdan/gofumpt/issues/74.
 		if !f.Extra.BalanceCalls {
 			break
 		}
@@ -1429,6 +1431,41 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 
 			lastMulti = multi
 			lastEnd = decl.End()
+		}
+	}
+}
+
+// go/printer only increases indentation once per line. Start a nested
+// argument on its own line when both lists open together but their closing
+// tokens need different indentation.
+func (f *fumpter) indentNestedArgs(call *ast.CallExpr) {
+	openLine, closeLine := f.Line(call.Lparen), f.Line(call.Rparen)
+	if openLine == closeLine {
+		return
+	}
+	for _, arg := range call.Args {
+		if f.Line(arg.Pos()) != openLine {
+			return
+		}
+
+		var opening, closing token.Pos
+		var elements []ast.Expr
+		switch inner := arg.(type) {
+		case *ast.CallExpr:
+			opening, closing, elements = inner.Lparen, inner.Rparen, inner.Args
+		case *ast.CompositeLit:
+			opening, closing, elements = inner.Lbrace, inner.Rbrace, inner.Elts
+		default:
+			continue
+		}
+		innerCloseLine := f.Line(closing)
+		if f.Line(opening) != openLine || innerCloseLine == closeLine || len(elements) == 0 {
+			continue
+		}
+		// A balancing rule may start a new line at the final element's End.
+		if f.Line(elements[len(elements)-1].End()-1) < innerCloseLine {
+			f.addNewline(arg.Pos())
+			return
 		}
 	}
 }

@@ -59,6 +59,34 @@ func foo() {
 
 </details>
 
+**Give a nested call argument its own indentation**
+
+When a call and a nested call or composite literal open on the same line,
+a closing token on its own line can appear to close the outer call. Start
+the inner expression on a new line when the outer call closes on a different
+line.
+
+<details><summary><i>Example</i></summary>
+
+```go
+result := outer(prefix, inner(
+	value,
+),
+	suffix,
+)
+```
+
+```go
+result := outer(prefix,
+	inner(
+		value,
+	),
+	suffix,
+)
+```
+
+</details>
+
 **No empty lines around function bodies**
 
 <details><summary><i>Example</i></summary>
