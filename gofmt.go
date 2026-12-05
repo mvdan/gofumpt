@@ -285,12 +285,6 @@ func (r *reporter) getState() *reporterState {
 	return r.state
 }
 
-// Warnf emits a warning message to the reporter's error stream,
-// without changing its exit code.
-func (r *reporter) Warnf(format string, args ...any) {
-	fmt.Fprintf(r.getState().err, format, args...)
-}
-
 // Write emits a slice to the reporter's output stream.
 //
 // Any error is returned to the caller, and does not otherwise affect the
@@ -688,7 +682,7 @@ func loadModule(dir string) *cachedModule {
 			}
 			return loadModule(parent) // try the parent directory
 		}
-		file, err := modfile.Parse(filepath.Join(dir, "go.mod"), data, nil)
+		file, err := modfile.Parse(path, data, nil)
 		if err != nil {
 			return nil // invalid go.mod file
 		}
@@ -697,11 +691,7 @@ func loadModule(dir string) *cachedModule {
 			file:   file,
 		}
 	}()
-	if mod != nil {
-		cachedModuleByDir.Store(dir, mod)
-	} else {
-		cachedModuleByDir.Store(dir, nil)
-	}
+	cachedModuleByDir.Store(dir, mod)
 	return mod
 }
 
