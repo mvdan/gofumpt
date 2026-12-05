@@ -5,8 +5,8 @@
 // NOTE(gofumpt): the original cmd/gofmt/rewrite.go is mostly stripped here.
 // gofumpt drops the -r flag (use `gofmt -r` instead), so the rewrite engine
 // (initRewrite, parseExpr, rewriteFile, apply, set, subst) and its
-// reflect-helpers (objectPtrNil, scopePtrNil, scopePtrType) are gone. Only
-// match/isWildcard remain because simplify.go still uses them to compare
+// reflect-helpers (objectPtrNil, scopePtrNil, scopePtrType) are gone, as are
+// wildcards. Only match remains because simplify.go still uses it to compare
 // AST literals when omitting redundant types in composite literals.
 
 package format
@@ -15,8 +15,6 @@ import (
 	"go/ast"
 	"go/token"
 	"reflect"
-	"unicode"
-	"unicode/utf8"
 )
 
 // Values/types for special cases.
@@ -27,33 +25,8 @@ var (
 	callExprType  = reflect.TypeFor[*ast.CallExpr]()
 )
 
-func isWildcard(s string) bool {
-	rune, size := utf8.DecodeRuneInString(s)
-	return size == len(s) && unicode.IsLower(rune)
-}
-
-// match reports whether pattern matches val,
-// recording wildcard submatches in m.
-// If m == nil, match checks whether pattern == val.
-func match(m map[string]reflect.Value, pattern, val reflect.Value) bool {
-	// Wildcard matches any expression. If it appears multiple
-	// times in the pattern, it must match the same expression
-	// each time.
-	if m != nil && pattern.IsValid() && pattern.Type() == identType {
-		name := pattern.Interface().(*ast.Ident).Name
-		if isWildcard(name) && val.IsValid() {
-			// wildcards only match valid (non-nil) expressions.
-			if _, ok := val.Interface().(ast.Expr); ok && !val.IsNil() {
-				if old, ok := m[name]; ok {
-					return match(nil, old, val)
-				}
-				m[name] = val
-				return true
-			}
-		}
-	}
-
-	// Otherwise, pattern and val must match recursively.
+// match reports whether pattern == val.
+func match(pattern, val reflect.Value) bool {
 	if !pattern.IsValid() || !val.IsValid() {
 		return !pattern.IsValid() && !val.IsValid()
 	}
@@ -97,7 +70,7 @@ func match(m map[string]reflect.Value, pattern, val reflect.Value) bool {
 			return false
 		}
 		for i := range p.Len() {
-			if !match(m, p.Index(i), v.Index(i)) {
+			if !match(p.Index(i), v.Index(i)) {
 				return false
 			}
 		}
@@ -105,14 +78,14 @@ func match(m map[string]reflect.Value, pattern, val reflect.Value) bool {
 
 	case reflect.Struct:
 		for i := range p.NumField() {
-			if !match(m, p.Field(i), v.Field(i)) {
+			if !match(p.Field(i), v.Field(i)) {
 				return false
 			}
 		}
 		return true
 
 	case reflect.Interface:
-		return match(m, p.Elem(), v.Elem())
+		return match(p.Elem(), v.Elem())
 	}
 
 	// Handle token integers, etc.

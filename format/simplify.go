@@ -5,7 +5,7 @@
 // NOTE(gofumpt): moved into the format package (from package main) so that
 // syntax simplification is exported via the Go API. gofumpt always simplifies,
 // so the -s flag was dropped; see also the removal of the -r rewrite logic in
-// rewrite.go, which left this file as the sole user of match/isWildcard.
+// rewrite.go, which left this file as the sole user of match.
 
 package format
 
@@ -115,7 +115,7 @@ func (s simplifier) simplifyLiteral(typ reflect.Value, astType, x ast.Expr, px *
 	// matches the outer literal's element type exactly, the inner
 	// literal type may be omitted
 	if inner, ok := x.(*ast.CompositeLit); ok {
-		if match(nil, typ, reflect.ValueOf(inner.Type)) {
+		if match(typ, reflect.ValueOf(inner.Type)) {
 			inner.Type = nil
 		}
 	}
@@ -125,7 +125,7 @@ func (s simplifier) simplifyLiteral(typ reflect.Value, astType, x ast.Expr, px *
 	if ptr, ok := astType.(*ast.StarExpr); ok {
 		if addr, ok := x.(*ast.UnaryExpr); ok && addr.Op == token.AND {
 			if inner, ok := addr.X.(*ast.CompositeLit); ok {
-				if match(nil, reflect.ValueOf(ptr.X), reflect.ValueOf(inner.Type)) {
+				if match(reflect.ValueOf(ptr.X), reflect.ValueOf(inner.Type)) {
 					inner.Type = nil // drop T
 					*px = inner      // drop &
 				}
