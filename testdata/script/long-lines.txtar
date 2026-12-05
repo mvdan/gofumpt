@@ -7,11 +7,12 @@ env GOFUMPT_SPLIT_LONG_LINES=on
 exec gofumpt -w foo.go
 cmp foo.go foo.go.golden
 
-# TODO: splitting a long last line with a trailing comment should not panic.
-! exec gofumpt -w last.go
-stderr 'panic: negative length'
+exec gofumpt -w last.go
+cmp last.go last.go.golden
 
 exec gofumpt -d foo.go.golden
+! stdout .
+exec gofumpt -d last.go.golden
 ! stdout .
 
 -- foo.go --
@@ -163,3 +164,8 @@ func NeverSplitResults(argument1, argument2, argument3, argument4, argument5 int
 package p
 
 var x = foo(argumentNumberOne, argumentNumberTwo, argumentNumberThree, argumentNumberFour, otherArgument) // a trailing comment which is long
+-- last.go.golden --
+package p
+
+var x = foo(argumentNumberOne, argumentNumberTwo, argumentNumberThree, argumentNumberFour,
+	otherArgument) // a trailing comment which is long

@@ -747,15 +747,8 @@ func (f *fumpter) printLength(node ast.Node, next token.Pos) int {
 }
 
 func (f *fumpter) lineEnd(line int) token.Pos {
-	if line < 1 {
-		panic("illegal line number")
-	}
-	total := f.file.LineCount()
-	if line > total {
-		panic("illegal line number")
-	}
-	if line == total {
-		return f.astFile.End()
+	if line == f.file.LineCount() {
+		return token.Pos(f.file.Base() + f.file.Size())
 	}
 	return f.file.LineStart(line+1) - 1
 }
