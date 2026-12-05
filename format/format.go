@@ -796,10 +796,7 @@ func commentGroupLooksLikeCode(group *ast.CommentGroup) bool {
 	if err != nil {
 		return false
 	}
-	fn, _ := file.Decls[0].(*ast.FuncDecl)
-	if fn == nil || fn.Body == nil {
-		return false
-	}
+	fn := file.Decls[0].(*ast.FuncDecl)
 	for _, stmt := range fn.Body.List {
 		if !isTrivialStmt(stmt) {
 			return true
@@ -1000,10 +997,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		}
 
 	case *ast.DeclStmt:
-		decl, ok := node.Decl.(*ast.GenDecl)
-		if !ok {
-			break
-		}
+		decl := node.Decl.(*ast.GenDecl)
 		// Single var declarations shouldn't use parentheses, unless
 		// there's a comment on the grouped declaration.
 		// Top-level ones are unwrapped with the file.
@@ -1042,18 +1036,6 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 	case *ast.GenDecl:
 		if node.Tok == token.IMPORT && node.Lparen.IsValid() {
 			f.joinStdImports(node)
-		}
-
-	case *ast.InterfaceType:
-		if len(node.Methods.List) > 0 {
-			method := node.Methods.List[0]
-			removeToPos := method.Pos()
-			if comments := f.commentsBetween(node.Interface, method.Pos()); len(comments) > 0 {
-				// only remove leading line upto the first comment
-				removeToPos = comments[0].Pos()
-			}
-			// remove leading lines if they exist
-			f.removeLinesBetween(node.Interface, removeToPos)
 		}
 
 	case *ast.BlockStmt:
@@ -1112,7 +1094,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				handleMultiLine := func(fl *ast.FieldList) {
 					// Refuse to insert a newline before the closing token
 					// if the list is empty or all in one line.
-					if fl == nil || len(fl.List) == 0 {
+					if len(fl.List) == 0 {
 						return
 					}
 					fieldOpeningLine := f.Line(fl.Opening)
@@ -1150,7 +1132,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				handleMultiLine(sign.Params)
 				if sign.Results != nil && len(sign.Results.List) > 0 {
 					lastResultLine := f.Line(sign.Results.List[len(sign.Results.List)-1].End())
-					isLastResultOnParamClosingLine := sign.Params != nil && lastResultLine == f.Line(sign.Params.Closing)
+					isLastResultOnParamClosingLine := lastResultLine == f.Line(sign.Params.Closing)
 					if !isLastResultOnParamClosingLine {
 						handleMultiLine(sign.Results)
 					}
@@ -1207,7 +1189,6 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		if goversion.Compare(f.LangVersion, "go1.13") >= 0 {
 			if node.Kind == token.INT && rxOctalInteger.MatchString(node.Value) {
 				node.Value = "0o" + node.Value[1:]
-				c.Replace(node)
 			}
 		}
 
@@ -1251,10 +1232,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				})
 			}
 		}
-		if len(names) > 0 {
-			node.Results = names
-			c.Replace(node)
-		}
+		node.Results = names
 	}
 }
 
@@ -1295,12 +1273,10 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 		if !f.Extra.GroupParams {
 			break
 		}
+		// Do not merge struct fields or interface methods.
 		switch c.Parent().(type) {
 		case *ast.FuncDecl, *ast.FuncType:
 			node.List = f.mergeAdjacentFields(node.List)
-			c.Replace(node)
-		case *ast.StructType:
-			// Do not merge adjacent fields in structs.
 		}
 
 	// Adding newlines to composite literals happens as a "post" step, so
