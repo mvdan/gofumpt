@@ -524,11 +524,10 @@ func (f *fumpter) inlineComment(pos, limit token.Pos) *ast.Comment {
 	if i >= len(comments) {
 		return nil
 	}
-	line := f.Line(pos)
-	for _, comment := range comments[i].List {
-		if f.Line(comment.Pos()) == line && (!limit.IsValid() || comment.Pos() < limit) {
-			return comment
-		}
+	// Comments in a group are ordered, so only the first can qualify.
+	comment := comments[i].List[0]
+	if f.Line(comment.Pos()) == f.Line(pos) && (!limit.IsValid() || comment.Pos() < limit) {
+		return comment
 	}
 	return nil
 }
@@ -1064,20 +1063,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 			// it's a func body.
 			break
 		}
-		var bodyPos, bodyEnd token.Pos
-
-		if len(node.List) > 0 {
-			bodyPos = node.List[0].Pos()
-			bodyEnd = node.List[len(node.List)-1].End()
-		}
-		if len(comments) > 0 {
-			if pos := comments[0].Pos(); !bodyPos.IsValid() || pos < bodyPos {
-				bodyPos = pos
-			}
-			if pos := comments[len(comments)-1].End(); !bodyPos.IsValid() || pos > bodyEnd {
-				bodyEnd = pos
-			}
-		}
+		bodyPos, bodyEnd := bodySpan(node.List, comments)
 
 		f.removeLinesBetween(bodyEnd, node.Rbrace)
 
@@ -1149,26 +1135,13 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		f.stmts(node.Body)
 
 	case *ast.FieldList:
-		numFields := node.NumFields()
 		comments := f.commentsBetween(node.Pos(), node.End())
 
 		// An empty field list holds no newline; matchBraceLines saw to that.
-		if numFields > 0 || len(comments) > 0 {
+		if len(node.List) > 0 || len(comments) > 0 {
 			// Remove lines before first comment/field and lines after last
 			// comment/field
-			var bodyPos, bodyEnd token.Pos
-			if numFields > 0 {
-				bodyPos = node.List[0].Pos()
-				bodyEnd = node.List[len(node.List)-1].End()
-			}
-			if len(comments) > 0 {
-				if pos := comments[0].Pos(); !bodyPos.IsValid() || pos < bodyPos {
-					bodyPos = pos
-				}
-				if pos := comments[len(comments)-1].End(); !bodyPos.IsValid() || pos > bodyEnd {
-					bodyEnd = pos
-				}
-			}
+			bodyPos, bodyEnd := bodySpan(node.List, comments)
 			f.removeLinesBetween(node.Pos(), bodyPos)
 			f.removeLinesBetween(bodyEnd, node.End())
 		}
@@ -1591,6 +1564,21 @@ func (f *fumpter) stmts(list []ast.Stmt) {
 
 // stmtPrevEnd returns the end of the previous statement in the cursor's
 // statement list, or of the token opening that list.
+// bodySpan returns where a body made of nodes and comments starts and ends,
+// or [token.NoPos] for both if it is empty.
+func bodySpan[N ast.Node](nodes []N, comments []*ast.CommentGroup) (pos, end token.Pos) {
+	if len(nodes) > 0 {
+		pos, end = nodes[0].Pos(), nodes[len(nodes)-1].End()
+	}
+	if len(comments) > 0 {
+		if p := comments[0].Pos(); !pos.IsValid() || p < pos {
+			pos = p
+		}
+		end = max(end, comments[len(comments)-1].End())
+	}
+	return pos, end
+}
+
 func stmtPrevEnd(c *astutil.Cursor) token.Pos {
 	var list []ast.Stmt
 	var open token.Pos
@@ -1650,16 +1638,7 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 	// but historically some private codebases have done so.
 	// This is a relatively harmless way to make gofumpt compatible with them,
 	// as it changes nothing for the common external module paths.
-	var modulePrefix string
-	if f.ModulePath == "" {
-		// Nothing to do.
-	} else if i := strings.IndexByte(f.ModulePath, '/'); i != -1 {
-		// ModulePath is "foo/bar", so we use "foo" as the prefix.
-		modulePrefix = f.ModulePath[:i]
-	} else {
-		// ModulePath is "foo", so we use "foo" as the prefix.
-		modulePrefix = f.ModulePath
-	}
+	modulePrefix, _, _ := strings.Cut(f.ModulePath, "/")
 
 	prevEnd := d.Lparen
 	for i, spec := range d.Specs {
