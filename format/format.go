@@ -1303,7 +1303,7 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			break
 		}
 		switch c.Parent().(type) {
-		case *ast.FuncDecl, *ast.FuncType, *ast.InterfaceType:
+		case *ast.FuncDecl, *ast.FuncType:
 			node.List = f.mergeAdjacentFields(node.List)
 			c.Replace(node)
 		case *ast.StructType:

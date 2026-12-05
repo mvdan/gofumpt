@@ -1,4 +1,3 @@
-# TODO: interface methods should not be merged; the golden file drops sub.
 # By default, this rule isn't enabled.
 exec gofumpt foo.go
 cmp stdout foo.go
@@ -155,4 +154,5 @@ package p
 
 type i interface {
 	add(x, y int)
+	sub(x, y int)
 }
