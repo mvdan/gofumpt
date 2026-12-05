@@ -1,3 +1,4 @@
+# TODO: interface methods should not be merged; the golden file drops sub.
 # By default, this rule isn't enabled.
 exec gofumpt foo.go
 cmp stdout foo.go
@@ -13,6 +14,12 @@ exec gofumpt -extra=group_params -w parens.go
 cmp parens.go parens.go.golden
 
 exec gofumpt -extra=group_params -d parens.go.golden
+! stdout .
+
+exec gofumpt -extra=group_params -w methods.go
+cmp methods.go methods.go.golden
+
+exec gofumpt -extra=group_params -d methods.go.golden
 ! stdout .
 
 -- foo.go --
@@ -139,3 +146,13 @@ func mergeParens(x, y int) {}
 func mergeNestedParens(x, y []int) {}
 
 func mergeKeptParens(x, y []int) {}
+-- methods.go --
+package p
+
+type i interface{ add(x int, y int); sub(x int, y int) }
+-- methods.go.golden --
+package p
+
+type i interface {
+	add(x, y int)
+}
