@@ -863,11 +863,14 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		for i := 0; i < len(node.Decls); {
 			newDecls = append(newDecls, node.Decls[i])
 			start, ok := node.Decls[i].(*ast.GenDecl)
-			if !ok || isCgoImport(start) || containsAnyDirective(start.Doc) {
+			if !ok || len(start.Specs) == 0 || isCgoImport(start) || containsAnyDirective(start.Doc) {
 				i++
 				continue
 			}
-			lastPos := start.Pos()
+			// Where the last joined spec ends, as it may span many lines.
+			// A group's closing parenthesis on a line of its own counts
+			// as an empty line.
+			lastEnd := start.Specs[len(start.Specs)-1].End()
 			merged := false
 			endsInComment := false
 		contLoop:
@@ -899,18 +902,23 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				}
 				// Are there things between these two declarations? e.g. empty lines, comments, directives
 				// If so, break the chain on empty lines and directives, continue below for comments.
-				if f.Line(lastPos) < f.Line(cont.Pos())-1 {
+				if f.Line(lastEnd) < f.Line(cont.Pos())-1 {
 					// break on empty line
 					if cont.Doc == nil {
 						break
 					}
 					// break on directive
 					for i, comment := range cont.Doc.List {
-						if f.Line(comment.Slash) != f.Line(lastPos)+1+i || isDirective(comment.Text) {
+						if f.Line(comment.Slash) != f.Line(lastEnd)+1+i || isDirective(comment.Text) {
 							break contLoop
 						}
 					}
 					// continue below for comments
+				}
+				// go/printer would continue the group on the last line
+				// of an inline comment spanning lines.
+				if c := f.inlineComment(lastEnd, cont.Pos()); c != nil && strings.Contains(c.Text, "\n") {
+					break
 				}
 
 				start.Specs = append(start.Specs, cont.Specs...)
@@ -922,7 +930,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				// left outside the group.
 				start.Rparen = end - 1
 				endsInComment = end != cont.End()
-				lastPos = cont.Pos()
+				lastEnd = cont.End()
 				i++
 			}
 			// go/printer separates a comment from a token on its line with

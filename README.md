@@ -309,6 +309,13 @@ var foo = "bar"
 var nicer = "x"
 var with = "y"
 var alignment = "z"
+
+type Args struct {
+	X int
+}
+type Reply struct {
+	Y int
+}
 ```
 
 ```go
@@ -316,6 +323,15 @@ var (
 	nicer     = "x"
 	with      = "y"
 	alignment = "z"
+)
+
+type (
+	Args struct {
+		X int
+	}
+	Reply struct {
+		Y int
+	}
 )
 ```
 

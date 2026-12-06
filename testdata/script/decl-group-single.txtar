@@ -183,11 +183,10 @@ var (
 	goTypes  = []interface{}{
 		(*int)(nil),
 	}
+	depIdxs = []int32{
+		6,
+	}
 )
-
-var depIdxs = []int32{
-	6,
-}
 -- f6.go --
 package p
 

@@ -133,7 +133,7 @@ package p
 
 var a = call(
 	a) // trailing
-var b = call(
+const b = call(
 	b) // trailing
 -- separated.go.golden --
 package p
@@ -142,6 +142,6 @@ var a = call(
 	a,
 ) // trailing
 
-var b = call(
+const b = call(
 	b,
 ) // trailing

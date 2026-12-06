@@ -103,6 +103,21 @@ var (
 		'y'
 )
 var afterLiftedDoc = 'z'
+
+var (
+	inGroup1 = 's'
+	inGroup2 = 'd'
+)
+var afterGroup = 'f'
+
+const (oneLineGroup = 'g')
+const afterOneLineGroup = 'h'
+
+var blockComment = 's' /* trailing
+comment */ var afterBlockComment = 'd'
+
+const (groupBlockComment = 'f') /* trailing
+comment */ const afterGroupBlockComment = 'g'
 -- foo.go.golden --
 package p
 
@@ -217,6 +232,25 @@ var (
 	liftedDoc      = 'y'
 	afterLiftedDoc = 'z'
 )
+
+var (
+	inGroup1 = 's'
+	inGroup2 = 'd'
+)
+var afterGroup = 'f'
+
+const (
+	oneLineGroup      = 'g'
+	afterOneLineGroup = 'h'
+)
+
+var blockComment = 's' /* trailing
+comment */var afterBlockComment = 'd'
+
+const (
+	groupBlockComment = 'f'
+) /* trailing
+comment */const afterGroupBlockComment = 'g'
 -- keyword-comment.go --
 package p
 

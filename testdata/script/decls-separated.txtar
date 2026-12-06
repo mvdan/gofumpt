@@ -122,14 +122,15 @@ func (v *OffsetForLeaderEpochResponse) RequestKind() Request {
 }
 
 // l1 is a var.
-var l1 = []int{
-	1, 2,
-}
-
-// l2 is a var.
-var l2 = []int{
-	3, 4,
-}
+var (
+	l1 = []int{
+		1, 2,
+	}
+	// l2 is a var.
+	l2 = []int{
+		3, 4,
+	}
+)
 
 var (
 	s3 = `
@@ -141,13 +142,14 @@ var (
 )
 var _ = "ok if either isn't multiline"
 
-var v1 = []int{
-	1,
-} // trailing comment
-
-var v2 = []int{
-	2,
-}
+var (
+	v1 = []int{
+		1,
+	} // trailing comment
+	v2 = []int{
+		2,
+	}
+)
 
 func sameLine1() {
 	println()
@@ -222,22 +224,20 @@ type F int
 -- types.go.golden --
 package p
 
-type A struct {
-	x int
-}
-
-type B interface {
-	M()
-}
+type (
+	A struct {
+		x int
+	}
+	B interface {
+		M()
+	}
+)
 
 type (
 	C int
 	D struct {
 		x int
 	}
-)
-
-type (
 	E int
 	F int
 )
