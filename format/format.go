@@ -774,6 +774,9 @@ func (f *fumpter) matchBraceLines(node ast.Node) {
 // including the comments within it, which can make the printer split it.
 // Without any, the printer prints the node's own doc and line comments.
 func (f *fumpter) printsOnOneLine(node ast.Node) bool {
+	if f.keepsLineBreak(node) {
+		return false // skip printing, which is costly for large nodes
+	}
 	var buf bytes.Buffer
 	commented := &printer.CommentedNode{
 		Node:     node,
@@ -784,6 +787,36 @@ func (f *fumpter) printsOnOneLine(node ast.Node) bool {
 	}
 	// A trailing line comment, such as a spec's, ends with a newline.
 	return !bytes.Contains(bytes.TrimSuffix(buf.Bytes(), []byte("\n")), []byte("\n"))
+}
+
+// keepsLineBreak reports whether node contains a composite literal, struct,
+// or interface whose first element starts on a later line than its opening
+// brace, with no comment in between. go/printer always keeps that line break.
+func (f *fumpter) keepsLineBreak(node ast.Node) bool {
+	found := false
+	ast.Inspect(node, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.CompositeLit:
+			if len(node.Elts) > 0 {
+				found = f.breaksAfter(node.Lbrace, node.Elts[0].Pos())
+			}
+		case *ast.StructType:
+			if list := node.Fields.List; len(list) > 0 {
+				found = f.breaksAfter(node.Fields.Opening, list[0].Pos())
+			}
+		case *ast.InterfaceType:
+			if list := node.Methods.List; len(list) > 0 {
+				found = f.breaksAfter(node.Methods.Opening, list[0].Pos())
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+func (f *fumpter) breaksAfter(open, first token.Pos) bool {
+	return open.IsValid() && f.Line(open) < f.Line(first) &&
+		len(f.commentsBetween(open, first)) == 0
 }
 
 func (f *fumpter) Position(p token.Pos) token.Position {
