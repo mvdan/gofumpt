@@ -200,6 +200,7 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 
 		minSplitFactor: 0.4,
 		commentTexts:   make(map[*ast.Comment]string),
+		splitLongLines: os.Getenv("GOFUMPT_SPLIT_LONG_LINES") == "on",
 	}
 	if src != nil {
 		// Before any rule moves lines or rewrites nodes.
@@ -501,6 +502,10 @@ type fumpter struct {
 	blockLevel int
 
 	minSplitFactor float64
+
+	// splitLongLines turns on the experimental splitLongLine via
+	// GOFUMPT_SPLIT_LONG_LINES=on. Read once, as it is checked for every node.
+	splitLongLines bool
 
 	// parentFuncTypes is a stack of parent function types,
 	// used to determine return type information when clothing naked returns.
@@ -1490,9 +1495,7 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 }
 
 func (f *fumpter) splitLongLine(c *astutil.Cursor) {
-	if os.Getenv("GOFUMPT_SPLIT_LONG_LINES") != "on" {
-		// By default, this feature is turned off.
-		// Turn it on by setting GOFUMPT_SPLIT_LONG_LINES=on.
+	if !f.splitLongLines {
 		return
 	}
 	node := c.Node()
