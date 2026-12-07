@@ -1034,6 +1034,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		// Comments aren't nodes, so they're not walked by default.
 	groupLoop:
 		for _, group := range node.Comments {
+			needsSpace := false
 			for _, comment := range group.List {
 				// Leave shebang lines like `//usr/bin/env go run` alone.
 				if f.Line(comment.Slash) == 1 && rxShebangComment.MatchString(comment.Text) {
@@ -1069,8 +1070,12 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 					// this line could be code like "//{"
 					continue groupLoop
 				}
+				if !unicode.IsSpace(r) {
+					needsSpace = true
+				}
 			}
-			if commentGroupLooksLikeCode(group) {
+			// Skip the costly parse if there is nothing to change.
+			if !needsSpace || commentGroupLooksLikeCode(group) {
 				continue groupLoop
 			}
 			// If none of the comment group's lines look like a
