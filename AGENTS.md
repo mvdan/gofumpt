@@ -48,6 +48,8 @@ for the `shortLineLimit` / `longLineLimit` / `minSplitFactor` heuristics.
 Behavior can depend on `Options.LangVersion` (e.g. `0o` octal literals need go1.13) and
 `Options.ModulePath` (deciding what counts as a std import). The CLI derives both from the
 nearest `go.mod` (`loadModule`, cached per directory), overridable with `-lang` and `-modpath`.
+`Options.LocalPrefix`, for the `group_imports` extra rule, comes from `-local` or else the prefix
+shared by the modules in `go.work` (`findLocalPrefix`).
 `go.mod` `ignore` directives, `vendor`/`testdata` dirs, and generated files are skipped unless
 passed as explicit arguments.
 

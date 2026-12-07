@@ -560,6 +560,40 @@ result := compute(
 
 </details>
 
+**Imports must be grouped as `std`, third party, and local**
+
+<details><summary><i>Example</i></summary>
+
+```go
+import (
+	"fmt"
+
+	"this.org/mod/pkg"
+	"other.org/b"
+
+	"other.org/a"
+)
+```
+
+```go
+import (
+	"fmt"
+
+	"other.org/a"
+	"other.org/b"
+
+	"this.org/mod/pkg"
+)
+```
+
+Local imports are those under the `-local` prefix, `this.org/mod` above.
+It defaults to the module path, shortened to the prefix it shares with the
+modules in `go.work`, if any. A group with a comment on its own line is left
+alone. While the rule is tried out, it must be listed by name, as in
+`-extra=group_imports`.
+
+</details>
+
 ### Installation
 
 `gofumpt` is a replacement for `gofmt`, so you can simply `go install` it as

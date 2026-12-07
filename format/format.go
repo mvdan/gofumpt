@@ -8,6 +8,7 @@ package format
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/build/constraint"
@@ -59,8 +60,13 @@ type Options struct {
 	// is formatted as if it weren't inside a module.
 	ModulePath string
 
-	// ExtraRules enables all extra formatting rules, such as grouping function
-	// parameters with repeated types together.
+	// LocalPrefix is the import path prefix which [Extra.GroupImports] treats
+	// as local. It may cover a number of modules, such as those in a
+	// repository. When empty, ModulePath is used.
+	LocalPrefix string
+
+	// ExtraRules enables the extra formatting rules, such as grouping function
+	// parameters with repeated types together, except those being tried out.
 	//
 	// Deprecated: use [Options.Extra] instead.
 	ExtraRules bool
@@ -90,6 +96,11 @@ type Extra struct {
 	// BalanceCalls places a multi-line call's closing parenthesis on its
 	// own line when the opening parenthesis ends a line.
 	BalanceCalls bool
+
+	// GroupImports groups imports as the standard library, third party
+	// modules, and local imports as per [Options.LocalPrefix], if any.
+	// It is being tried out, so it is only enabled by name.
+	GroupImports bool
 }
 
 func (e *Extra) String() string {
@@ -103,11 +114,15 @@ func (e *Extra) String() string {
 	if e.BalanceCalls {
 		active = append(active, "balance_calls")
 	}
+	if e.GroupImports {
+		active = append(active, "group_imports")
+	}
 	return strings.Join(active, ",")
 }
 
 func (e *Extra) Set(v string) error {
 	if v == "true" {
+		// Not GroupImports; see its docs.
 		e.GroupParams = true
 		e.ClotheReturns = true
 		e.BalanceCalls = true
@@ -125,6 +140,8 @@ func (e *Extra) Set(v string) error {
 			e.ClotheReturns = true
 		case "balance_calls":
 			e.BalanceCalls = true
+		case "group_imports":
+			e.GroupImports = true
 		default:
 			return fmt.Errorf("unknown rule: %q", s)
 		}
@@ -179,7 +196,7 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 	ast.SortImports(fset, file)
 
 	if opts.ExtraRules {
-		opts.Extra.Set("true") // enable all the extra rules
+		opts.Extra.Set("true")
 	}
 
 	if opts.LangVersion == "" {
@@ -1101,6 +1118,9 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 						"-lang=" + f.LangVersion,
 						"-modpath=" + f.ModulePath,
 					}
+					if f.LocalPrefix != "" {
+						slc = append(slc, "-local="+f.LocalPrefix)
+					}
 					if s := f.Extra.String(); s != "" {
 						slc = append(slc, "-extra="+s)
 					}
@@ -1772,17 +1792,12 @@ func isCgoImport(decl *ast.GenDecl) bool {
 // the top of the imports list.
 func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 	var std, other []ast.Spec
+	// Where the last std import in the top group ends.
+	stdEnd := d.Lparen
 	firstGroup := true
 	lastEnd := d.Pos()
 	// The original positions of the std imports which we move up.
 	var movedFrom []token.Pos
-
-	// If ModulePath is "foo/bar", we assume "foo/..." is not part of std.
-	// Users shouldn't declare modules that may collide with std this way,
-	// but historically some private codebases have done so.
-	// This is a relatively harmless way to make gofumpt compatible with them,
-	// as it changes nothing for the common external module paths.
-	modulePrefix, _, _ := strings.Cut(f.ModulePath, "/")
 
 	prevEnd := d.Lparen
 	for i, spec := range d.Specs {
@@ -1813,21 +1828,8 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 		if err != nil {
 			panic(err) // should never error
 		}
-		periodIndex := strings.IndexByte(path, '.')
-		slashIndex := strings.IndexByte(path, '/')
 		switch {
-		// Imports with a period in the first path element are third party.
-		// Note that this includes "foo.com" and excludes "foo/bar.com/baz".
-		case periodIndex > 0 && (slashIndex == -1 || periodIndex < slashIndex),
-
-			// "test" and "example" are reserved as per golang.org/issue/37641.
-			strings.HasPrefix(path, "test/"),
-			strings.HasPrefix(path, "example/"),
-
-			// See if we match modulePrefix; see its documentation above.
-			// We match either exactly or with a slash suffix,
-			// so that the prefix "foo" for "foo/..." does not match "foobar".
-			path == modulePrefix || strings.HasPrefix(path, modulePrefix+"/"),
+		case f.nonStdPath(path),
 
 			// To be conservative, if an import has a name
 			// and isn't part of the top group, treat it as non-std.
@@ -1847,6 +1849,8 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 		if !firstGroup || len(other) > 0 {
 			movedFrom = append(movedFrom, spec.Pos())
 			setPos(reflect.ValueOf(spec), d.Pos())
+		} else {
+			stdEnd = spec.End()
 		}
 		std = append(std, spec)
 	}
@@ -1873,14 +1877,228 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 		// which the first newline above may move onto the empty line.
 		std[len(std)-1].(*ast.ImportSpec).EndPos = token.NoPos
 	}
+	moved := len(movedFrom) > 0
+	if f.Extra.GroupImports {
+		moved = f.groupImports(other, stdEnd, d.Rparen) || moved
+	}
 	// Finally, join the imports, keeping std at the top.
 	d.Specs = append(std, other...)
 
-	// If we moved any std imports to the first group, we need to sort them
-	// again.
-	if len(movedFrom) > 0 {
+	// If we moved any imports to another group, we need to sort them again.
+	if moved {
 		ast.SortImports(f.fset, f.astFile)
 	}
+}
+
+// nonStdPath reports whether an import path cannot be part of std.
+func (f *fumpter) nonStdPath(path string) bool {
+	// If ModulePath is "foo/bar", we assume "foo/..." is not part of std.
+	// Users shouldn't declare modules that may collide with std this way,
+	// but historically some private codebases have done so.
+	// This is a relatively harmless way to make gofumpt compatible with them,
+	// as it changes nothing for the common external module paths.
+	modulePrefix, _, _ := strings.Cut(f.ModulePath, "/")
+
+	periodIndex := strings.IndexByte(path, '.')
+	slashIndex := strings.IndexByte(path, '/')
+	// Imports with a period in the first path element are third party.
+	// Note that this includes "foo.com" and excludes "foo/bar.com/baz".
+	return (periodIndex > 0 && (slashIndex == -1 || periodIndex < slashIndex)) ||
+
+		// "test" and "example" are reserved as per golang.org/issue/37641.
+		strings.HasPrefix(path, "test/") ||
+		strings.HasPrefix(path, "example/") ||
+
+		hasPathPrefix(path, modulePrefix)
+}
+
+// hasPathPrefix reports whether an import path is prefix or lies within it,
+// so that the prefix "foo" for "foo/..." does not match "foobar".
+func hasPathPrefix(path, prefix string) bool {
+	rest, ok := strings.CutPrefix(path, prefix)
+	return ok && (rest == "" || rest[0] == '/')
+}
+
+// groupedImport is an import as seen by [fumpter.groupImports].
+type groupedImport struct {
+	spec  *ast.ImportSpec
+	local bool // under the local prefix
+	fixed bool // stays in place
+	split bool // follows a comment on its own line
+	// The comments within the import, or starting on the line where it ends.
+	comments []*ast.CommentGroup
+}
+
+// groupImports arranges specs, the imports below the std ones between prevEnd
+// and end, as third party imports followed by local ones, and reports whether
+// it changed anything. A group holding a std import or a comment on its own
+// line stays in place, and no import moves across either.
+func (f *fumpter) groupImports(specs []ast.Spec, prevEnd, end token.Pos) bool {
+	// Allow a trailing slash, like the prefixes given to goimports -local.
+	// TODO: consider GOPRIVATE too, as it tends to cover an entire organization.
+	prefix := strings.TrimSuffix(cmp.Or(f.LocalPrefix, f.ModulePath), "/")
+	if prefix == "" || len(specs) < 2 {
+		return false
+	}
+
+	imps := make([]groupedImport, len(specs))
+	groupStart, pinned := 0, false
+	endGroup := func(end int) {
+		for i := groupStart; pinned && i < end; i++ {
+			imps[i].fixed = true
+		}
+		groupStart, pinned = end, false
+	}
+	for i, spec := range specs {
+		imp := &imps[i]
+		imp.spec = spec.(*ast.ImportSpec)
+		path, err := strconv.Unquote(imp.spec.Path.Value)
+		if err != nil {
+			panic(err) // should never error
+		}
+		imp.local = hasPathPrefix(path, prefix)
+
+		comment, below, above, empty := f.importGap(prevEnd, spec.Pos())
+		prevEnd = spec.End()
+		pinned = pinned || below
+		if empty {
+			endGroup(i)
+		}
+		pinned = pinned || above || !f.nonStdPath(path)
+		imp.split = comment
+
+		next := end
+		if i+1 < len(specs) {
+			next = specs[i+1].Pos()
+		}
+		line := f.Line(spec.End())
+		for _, group := range f.commentsBetween(spec.Pos(), next) {
+			if f.Line(group.Pos()) > line {
+				break
+			}
+			// These comments move with the import, but the line table
+			// would not follow one which spans multiple lines.
+			if slices.ContainsFunc(group.List, func(c *ast.Comment) bool {
+				return strings.Contains(c.Text, "\n")
+			}) {
+				return false
+			}
+			imp.comments = append(imp.comments, group)
+		}
+	}
+	_, below, _, _ := f.importGap(prevEnd, end)
+	pinned = pinned || below
+	endGroup(len(specs))
+
+	changed := false
+	start := 0 // where the current run of imports begins
+	for i, imp := range imps {
+		if imp.fixed || imp.split {
+			changed = f.groupImportRun(specs[start:i], imps[start:i]) || changed
+			start = i
+			if imp.fixed {
+				start++
+			}
+		}
+	}
+	return f.groupImportRun(specs[start:], imps[start:]) || changed
+}
+
+// importGap reports what lies between an import ending at prevEnd and the code
+// at next: comments on their own lines, whether those are right below the
+// import or right above next, and empty lines.
+func (f *fumpter) importGap(prevEnd, next token.Pos) (comment, below, above, empty bool) {
+	prevLine := f.Line(prevEnd)
+	lastLine := prevLine
+	for _, group := range f.commentsBetween(prevEnd, next) {
+		line := f.Line(group.Pos())
+		// Skip a comment trailing the import by its start, as ast.SortImports
+		// may move it to a shorter line, leaving its end on a later one.
+		if line == prevLine {
+			continue
+		}
+		below = below || line == prevLine+1
+		empty = empty || line > lastLine+1
+		comment = true
+		lastLine = f.Line(group.End())
+	}
+	nextLine := f.Line(next)
+	above = comment && nextLine <= lastLine+1
+	empty = empty || nextLine > lastLine+1
+	return comment, below, above, empty
+}
+
+// groupImportRun is [fumpter.groupImports] for a run of imports with nothing
+// but empty lines and their own comments in between.
+func (f *fumpter) groupImportRun(specs []ast.Spec, imps []groupedImport) bool {
+	if len(specs) < 2 {
+		return false
+	}
+	type slot struct{ start, end token.Pos }
+	slots := make([]slot, len(specs))
+	// Third party imports first, keeping the order within each group.
+	sorted := make([]groupedImport, 0, len(imps))
+	var local []groupedImport
+	for i, imp := range imps {
+		slots[i] = slot{imp.spec.Pos(), imp.spec.End()}
+		if imp.local {
+			local = append(local, imp)
+		} else {
+			sorted = append(sorted, imp)
+		}
+	}
+	split := len(sorted) // where the local imports begin
+	sorted = append(sorted, local...)
+	// The comments which may move; found now, while they are still sorted.
+	lastLine := f.Line(slots[len(slots)-1].end)
+	comments := f.commentsBetween(slots[0].start, f.lineEnd(lastLine)+1)
+
+	// Imports swap positions, so fix up the empty lines for the new order.
+	changed := false
+	for i := 1; i < len(slots); i++ {
+		prevEnd, start := slots[i-1].end, slots[i].start
+		prevLine, line := f.Line(prevEnd), f.Line(start)
+		switch {
+		case i != split && line > prevLine+1:
+			f.removeLines(prevLine, line-1)
+			changed = true
+		case i == split && line < prevLine+2:
+			// Two newlines, just like when separating std imports.
+			f.addNewline(start - 1)
+			f.addNewline(start)
+			// Without indentation, the empty line is the newline right
+			// where the previous import ends, so end it one byte sooner.
+			if f.Line(start) < f.Line(prevEnd)+2 {
+				slots[i-1].end--
+			}
+			changed = true
+		}
+	}
+
+	// Like ast.SortImports, move each import and its comments.
+	for i, imp := range sorted {
+		if imp.spec == specs[i] && imp.spec.End() == slots[i].end {
+			continue
+		}
+		changed = true
+		specs[i] = imp.spec
+		if imp.spec.Name != nil {
+			imp.spec.Name.NamePos = slots[i].start
+		}
+		imp.spec.Path.ValuePos = slots[i].start
+		imp.spec.EndPos = slots[i].end
+		for _, group := range imp.comments {
+			for _, c := range group.List {
+				c.Slash = slots[i].end
+			}
+		}
+	}
+	if changed {
+		slices.SortStableFunc(comments, func(a, b *ast.CommentGroup) int {
+			return cmp.Compare(a.Pos(), b.Pos())
+		})
+	}
+	return changed
 }
 
 // mergeAdjacentFields returns fields with adjacent fields merged if possible.

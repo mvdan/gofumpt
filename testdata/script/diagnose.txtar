@@ -21,6 +21,9 @@ cmp stdout foo.go.golden-extra-false
 exec gofumpt -extra=group_params foo.go
 cmp stdout foo.go.golden-extra-group-params
 
+exec gofumpt -extra=group_imports foo.go
+cmp stdout foo.go.golden-extra-group-imports
+
 exec gofumpt -lang=go1 foo.go
 cmp stdout foo.go.golden-lang
 
@@ -97,6 +100,10 @@ package p
 package p
 
 //gofumpt:diagnose version: (devel) (go1.18.29) flags: -lang=go1.16 -modpath=test -extra=group_params
+-- foo.go.golden-extra-group-imports --
+package p
+
+//gofumpt:diagnose version: (devel) (go1.18.29) flags: -lang=go1.16 -modpath=test -local=test -extra=group_imports
 -- foo.go.golden-lang --
 package p
 

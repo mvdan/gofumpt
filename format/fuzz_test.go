@@ -49,6 +49,11 @@ func FuzzFormat(f *testing.F) {
 	) {
 		// TODO: also fuzz Options.ModulePath
 		opts := Options{ExtraRules: extraRules}
+		if extraRules {
+			// ExtraRules leaves group_imports off; use its testscript's module.
+			opts.Extra.GroupImports = true
+			opts.ModulePath = "this.org/mod"
+		}
 		if majorVersion >= 0 {
 			opts.LangVersion = fmt.Sprintf("go1.%d", majorVersion)
 		}
@@ -94,6 +99,7 @@ func FuzzFormat(f *testing.F) {
 		if opts.ExtraRules && !bytes.Contains(formatted, []byte("//gofumpt:diagnose")) {
 			noExtra := opts
 			noExtra.ExtraRules = false
+			noExtra.Extra = Extra{}
 			again, err = Source(formatted, noExtra)
 			assertUnchanged(again, err, "formatting without extra rules changes the source")
 		}

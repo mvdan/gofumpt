@@ -1,0 +1,645 @@
+# The rule must be enabled by name; -extra alone leaves it off.
+exec gofumpt -d off.go
+! stdout .
+exec gofumpt -extra -d off.go
+! stdout .
+
+exec gofumpt -extra=group_imports -w foo.go
+cmp foo.go foo.go.golden
+
+exec gofumpt -extra=group_imports -d foo.go.golden
+! stdout .
+
+exec gofumpt -extra=group_imports -w comments.go
+cmp comments.go comments.go.golden
+
+exec gofumpt -extra=group_imports -d comments.go.golden
+! stdout .
+
+# Without a module path, the local prefix must be given.
+exec gofumpt -extra=group_imports -d nomodule/foo.go
+! stdout .
+exec gofumpt -extra=group_imports -local=this.org/mod nomodule/foo.go
+cmp stdout nomodule/foo.go.golden
+exec gofumpt -extra=group_imports -local=this.org/mod -d nomodule/foo.go.golden
+! stdout .
+
+# A shorter prefix covers more imports, such as an entire organization.
+exec gofumpt -extra=group_imports -local=this.org off.go
+cmp stdout off.go.golden-org
+
+exec gofumpt -extra=group_imports -local=this.org -d off.go.golden-org
+! stdout .
+
+# A trailing slash is allowed, like in goimports -local.
+exec gofumpt -extra=group_imports -local=this.org/ off.go
+cmp stdout off.go.golden-org
+
+# The modules used by the nearest go.work share a path prefix as the local
+# prefix, unless they share only a host or lie outside its directory.
+exec gofumpt -extra=group_imports work/a/foo.go
+cmp stdout work/a/foo.go.golden
+
+# A go.work beyond a directory holding .git, such as a repository, is not used.
+exec gofumpt -extra=group_imports work/checkout/foo.go
+cmp stdout work/checkout/foo.go.golden
+
+# An explicit -modpath is the local prefix as is.
+exec gofumpt -extra=group_imports -modpath=this.org/mod work/a/foo.go
+cmp stdout work/a/foo.go.golden-modpath
+
+exec gofumpt -extra=group_imports -d work/a/foo.go.golden work/checkout/foo.go.golden
+! stdout .
+
+-- go.mod --
+module this.org/mod
+
+go 1.24
+-- off.go --
+package p
+
+import (
+	"fmt"
+
+	"other.org/pkg"
+	"this.org/mod/pkg"
+	"this.org/sibling"
+)
+-- off.go.golden-org --
+package p
+
+import (
+	"fmt"
+
+	"other.org/pkg"
+
+	"this.org/mod/pkg"
+	"this.org/sibling"
+)
+-- work/go.work --
+go 1.24
+
+use (
+	..
+	./a
+	./b
+	./elsewhere
+)
+-- work/a/go.mod --
+module this.org/mod/work/a
+
+go 1.24
+-- work/b/go.mod --
+module this.org/mod/work/b/v2
+
+go 1.24
+-- work/elsewhere/go.mod --
+module this.org/elsewhere
+
+go 1.24
+-- work/a/foo.go --
+package p
+
+import (
+	"fmt"
+
+	"other.org/a"
+	"this.org/elsewhere/pkg"
+	"this.org/mod/pkg"
+	"this.org/mod/work/a/pkg"
+	"this.org/mod/work/b/v2/pkg"
+	"zzz.org/z"
+)
+-- work/a/foo.go.golden --
+package p
+
+import (
+	"fmt"
+
+	"other.org/a"
+	"this.org/elsewhere/pkg"
+	"this.org/mod/pkg"
+	"zzz.org/z"
+
+	"this.org/mod/work/a/pkg"
+	"this.org/mod/work/b/v2/pkg"
+)
+-- work/a/foo.go.golden-modpath --
+package p
+
+import (
+	"fmt"
+
+	"other.org/a"
+	"this.org/elsewhere/pkg"
+	"zzz.org/z"
+
+	"this.org/mod/pkg"
+	"this.org/mod/work/a/pkg"
+	"this.org/mod/work/b/v2/pkg"
+)
+-- work/checkout/.git --
+gitdir: elsewhere
+-- work/checkout/go.mod --
+module this.org/mod/work/checkout
+
+go 1.24
+-- work/checkout/foo.go --
+package p
+
+import (
+	"fmt"
+
+	"other.org/a"
+	"this.org/mod/work/a/pkg"
+	"this.org/mod/work/checkout/pkg"
+	"zzz.org/z"
+)
+-- work/checkout/foo.go.golden --
+package p
+
+import (
+	"fmt"
+
+	"other.org/a"
+	"this.org/mod/work/a/pkg"
+	"zzz.org/z"
+
+	"this.org/mod/work/checkout/pkg"
+)
+-- nomodule/go.mod --
+-- nomodule/foo.go --
+package p
+
+import (
+	"fmt"
+
+	"this.org/mod/pkg"
+
+	"other.org/pkg"
+)
+-- nomodule/foo.go.golden --
+package p
+
+import (
+	"fmt"
+
+	"other.org/pkg"
+
+	"this.org/mod/pkg"
+)
+-- foo.go --
+package p
+
+// Extra groups are joined.
+import (
+	"context"
+	"testing"
+
+	"github.com/xxx/xxx/pkg/grpcserver"
+
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+
+	"google.golang.org/grpc/status"
+)
+
+// A single group is split.
+import (
+	"fmt"
+
+	"other.org/a"
+	"this.org/mod/pkg"
+	"zzz.org/z"
+)
+
+// Local imports go last.
+import (
+	"fmt"
+
+	"this.org/mod/pkg2"
+	"this.org/mod/pkg1"
+
+	"other.org/a"
+)
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"this.org/mod/pkg1"
+	"other.org/b"
+
+	"this.org/mod/pkg2"
+	"other.org/a"
+)
+
+// Only import paths within the local prefix are local.
+import (
+	"this.org/mod"
+	"this.org/mod/pkg"
+	"this.org/module"
+	"this.org/sibling"
+)
+
+// Without std imports, and with import names.
+import (
+	z "this.org/mod/pkg1"
+	"other.org/a"
+
+	. "this.org/mod/pkg2"
+	_ "other.org/b"
+)
+
+// A duplicate in another group is removed.
+import (
+	"other.org/a"
+	"this.org/mod/pkg"
+
+	"other.org/a"
+)
+
+// Imports from just one of the two groups.
+import (
+	"this.org/mod/pkg2"
+
+	"this.org/mod/pkg1"
+)
+
+import (
+	"other.org/b"
+
+	"other.org/a"
+)
+
+// A group with a std import which stays below the top group is left alone,
+// and the imports on each side of it are grouped separately.
+import (
+	"other.org/b"
+
+	_ "embed"
+
+	"this.org/mod/pkg"
+	"other.org/a"
+)
+
+import (
+	"other.org/b"
+
+	"other.org/a"
+	_ "embed"
+)
+
+// Already grouped.
+import (
+	"fmt"
+
+	"other.org/a"
+	"other.org/b"
+
+	"this.org/mod/pkg1"
+	"this.org/mod/pkg2"
+)
+
+// Unindented imports leave no room for the empty line.
+import (
+"this.org/mod/pkg"
+"os"
+"other.org/a"
+)
+
+import ("this.org/mod/pkg"; "other.org/a"; "other.org/b")
+-- foo.go.golden --
+package p
+
+// Extra groups are joined.
+import (
+	"context"
+	"testing"
+
+	"github.com/xxx/xxx/pkg/grpcserver"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// A single group is split.
+import (
+	"fmt"
+
+	"other.org/a"
+	"zzz.org/z"
+
+	"this.org/mod/pkg"
+)
+
+// Local imports go last.
+import (
+	"fmt"
+
+	"other.org/a"
+
+	"this.org/mod/pkg1"
+	"this.org/mod/pkg2"
+)
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"other.org/a"
+	"other.org/b"
+
+	"this.org/mod/pkg1"
+	"this.org/mod/pkg2"
+)
+
+// Only import paths within the local prefix are local.
+import (
+	"this.org/module"
+	"this.org/sibling"
+
+	"this.org/mod"
+	"this.org/mod/pkg"
+)
+
+// Without std imports, and with import names.
+import (
+	"other.org/a"
+	_ "other.org/b"
+
+	z "this.org/mod/pkg1"
+	. "this.org/mod/pkg2"
+)
+
+// A duplicate in another group is removed.
+import (
+	"other.org/a"
+
+	"this.org/mod/pkg"
+)
+
+// Imports from just one of the two groups.
+import (
+	"this.org/mod/pkg1"
+	"this.org/mod/pkg2"
+)
+
+import (
+	"other.org/a"
+	"other.org/b"
+)
+
+// A group with a std import which stays below the top group is left alone,
+// and the imports on each side of it are grouped separately.
+import (
+	"other.org/b"
+
+	_ "embed"
+
+	"other.org/a"
+
+	"this.org/mod/pkg"
+)
+
+import (
+	"other.org/b"
+
+	_ "embed"
+	"other.org/a"
+)
+
+// Already grouped.
+import (
+	"fmt"
+
+	"other.org/a"
+	"other.org/b"
+
+	"this.org/mod/pkg1"
+	"this.org/mod/pkg2"
+)
+
+// Unindented imports leave no room for the empty line.
+import (
+	"os"
+
+	"other.org/a"
+
+	"this.org/mod/pkg"
+)
+
+import (
+	"other.org/a"
+	"other.org/b"
+
+	"this.org/mod/pkg"
+)
+-- comments.go --
+package p
+
+// Trailing comments move with their imports.
+import (
+	"fmt"
+
+	"this.org/mod/pkg1" // local one
+	"other.org/a"
+	"this.org/mod/pkg2"
+	"other.org/b" // third party b
+	"other.org/c" /* third party c */
+)
+
+// A group with a comment on its own line is left alone.
+import (
+	"fmt"
+
+	"this.org/mod/pkg1"
+	"other.org/a"
+
+	// Imported for their side effects.
+	_ "net/http/pprof"
+	_ "other.org/driver"
+	_ "this.org/mod/driver"
+)
+
+// Imports on each side of a commented group are grouped separately.
+import (
+	"this.org/mod/pkg1"
+	"other.org/a"
+
+	// Kept apart.
+	"this.org/mod/pkg2"
+	"other.org/b"
+
+	"this.org/mod/pkg3"
+
+	"other.org/c"
+)
+
+// The comment may be anywhere in the group.
+import (
+	"this.org/mod/pkg1"
+	"other.org/a"
+	// Why we need b.
+	"other.org/b"
+	"this.org/mod/pkg2"
+
+	"this.org/mod/pkg3"
+	"other.org/c"
+)
+
+import (
+	"this.org/mod/pkg1"
+
+	"other.org/a"
+	// "other.org/b"
+)
+
+// A comment followed by an empty line is not about the imports below it.
+import (
+	"this.org/mod/pkg1"
+
+	// Third party.
+
+	"other.org/a"
+	"this.org/mod/pkg2"
+)
+
+// A std import with a comment stays in place, along with its group.
+import (
+	"fmt"
+
+	"other.org/b"
+
+	"this.org/mod/pkg"
+	"os" // why we need os
+
+	"other.org/a"
+)
+
+// A comment within an import moves with it.
+import (
+	foo /* why foo */ "this.org/mod/pkg"
+
+	"other.org/a"
+)
+
+// A comment spanning lines cannot move with its import,
+// so those imports are left alone.
+import (
+	"this.org/mod/pkg" /* spans
+	lines */
+	"other.org/a"
+)
+
+import (
+	"this.org/mod/pkg" // sorted onto the closing parenthesis
+	"other.org/a")
+-- comments.go.golden --
+package p
+
+// Trailing comments move with their imports.
+import (
+	"fmt"
+
+	"other.org/a"
+	"other.org/b" // third party b
+	"other.org/c" /* third party c */
+
+	"this.org/mod/pkg1" // local one
+	"this.org/mod/pkg2"
+)
+
+// A group with a comment on its own line is left alone.
+import (
+	"fmt"
+
+	"other.org/a"
+
+	"this.org/mod/pkg1"
+
+	// Imported for their side effects.
+	_ "net/http/pprof"
+	_ "other.org/driver"
+	_ "this.org/mod/driver"
+)
+
+// Imports on each side of a commented group are grouped separately.
+import (
+	"other.org/a"
+
+	"this.org/mod/pkg1"
+
+	// Kept apart.
+	"other.org/b"
+	"this.org/mod/pkg2"
+
+	"other.org/c"
+
+	"this.org/mod/pkg3"
+)
+
+// The comment may be anywhere in the group.
+import (
+	"other.org/a"
+	"this.org/mod/pkg1"
+	// Why we need b.
+	"other.org/b"
+	"this.org/mod/pkg2"
+
+	"other.org/c"
+
+	"this.org/mod/pkg3"
+)
+
+import (
+	"this.org/mod/pkg1"
+
+	"other.org/a"
+	// "other.org/b"
+)
+
+// A comment followed by an empty line is not about the imports below it.
+import (
+	"this.org/mod/pkg1"
+
+	// Third party.
+
+	"other.org/a"
+
+	"this.org/mod/pkg2"
+)
+
+// A std import with a comment stays in place, along with its group.
+import (
+	"fmt"
+
+	"other.org/b"
+
+	"os" // why we need os
+	"this.org/mod/pkg"
+
+	"other.org/a"
+)
+
+// A comment within an import moves with it.
+import (
+	"other.org/a"
+
+	foo "this.org/mod/pkg" /* why foo */
+)
+
+// A comment spanning lines cannot move with its import,
+// so those imports are left alone.
+import (
+	"this.org/mod/pkg" /* spans
+	lines */
+	"other.org/a"
+)
+
+import (
+	"other.org/a"
+
+	"this.org/mod/pkg"
+) // sorted onto the closing parenthesis

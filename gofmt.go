@@ -25,8 +25,9 @@ import (
 	"strings"
 	"sync"
 
-	// NOTE(gofumpt): x/mod/modfile is used to read each file's go.mod for the
-	// default -lang and -modpath, and to honor `ignore` directives.
+	// NOTE(gofumpt): x/mod/modfile is used to read each file's go.mod, and any
+	// go.work, for the default -lang, -modpath, and -local, and to honor
+	// `ignore` directives.
 	"golang.org/x/mod/modfile"
 	"golang.org/x/sync/semaphore"
 
@@ -61,10 +62,13 @@ var (
 	// (e.g. octal literal syntax requires go1.13); defaulted from go.mod.
 	// -modpath sets the current module path so import grouping can treat
 	// imports sharing that prefix as third-party; defaulted from go.mod.
+	// -local sets the import path prefix which group_imports treats as local;
+	// defaulted from -modpath, or else from the go.mod and go.work files.
 	// -extra opts in to non-default rules like group_params.
 	// -version prints the gofumpt build version (set via -ldflags=main.version=).
 	langVersion = flag.String("lang", "", "")
 	modulePath  = flag.String("modpath", "", "")
+	localPrefix = flag.String("local", "", "")
 	extraRules  gformat.Extra
 	showVersion = flag.Bool("version", false, "")
 
@@ -139,6 +143,7 @@ func usage() {
 
 	-lang       str    target Go version in the form "go1.X" (default from go.mod)
 	-modpath    str    Go module path containing the source file (default from go.mod)
+	-local      str    import path prefix for -extra=group_imports (default from go.mod and go.work)
 `)
 }
 
@@ -338,8 +343,8 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 	ast.SortImports(fileSet, file)
 
 	// NOTE(gofumpt): from here until the call to format() below is the
-	// gofumpt-specific work upstream gofmt does not do: resolve -lang and
-	// -modpath defaults from the file's containing go.mod, then run
+	// gofumpt-specific work upstream gofmt does not do: resolve -lang,
+	// -modpath, and -local defaults from the file's containing go.mod, then run
 	// gformat.File to apply the added rules (and simplification, which
 	// gofumpt always runs in lieu of the dropped -s flag). Apply gofumpt's
 	// changes before we print the code in gofumpt's format.
@@ -347,6 +352,7 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 	// If either -lang or -modpath aren't set, fetch them from go.mod.
 	lang := *langVersion
 	modpath := *modulePath
+	local := *localPrefix
 	if lang == "" || modpath == "" {
 		path, err := filepath.Abs(filename)
 		if err != nil {
@@ -364,6 +370,9 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 			}
 			if m := mod.file.Module; m != nil && modpath == "" {
 				modpath = m.Mod.Path
+				if local == "" && extraRules.GroupImports {
+					local = mod.localPrefix()
+				}
 			}
 		}
 	}
@@ -376,6 +385,7 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 		filesrc.File(fileSet, file, parsed, gformat.Options{
 			LangVersion: lang,
 			ModulePath:  modpath,
+			LocalPrefix: local,
 			Extra:       extraRules,
 		})
 	}
@@ -647,7 +657,8 @@ func matchIgnore(ignore, relPath string) bool {
 // NOTE(gofumpt): module loading is gofumpt-only. The go.mod is consulted for
 // the default -lang (Go language version, used by version-gated rules), the
 // default -modpath (so imports sharing the module prefix are grouped as
-// third-party), and the `ignore` directives consumed by shouldIgnore above.
+// third-party), the default -local as per [cachedModule.findLocalPrefix],
+// and the `ignore` directives consumed by shouldIgnore above.
 // Results are cached per directory; loadModule walks up to find an enclosing
 // go.mod just like the go command would.
 //
@@ -659,6 +670,8 @@ var cachedModuleByDir sync.Map // map[string]*cachedModule
 type cachedModule struct {
 	absDir string // the directory where the go.mod file was found
 	file   *modfile.File
+
+	localPrefix func() string // caches [cachedModule.findLocalPrefix]
 }
 
 func loadModule(dir string) *cachedModule {
@@ -688,13 +701,73 @@ func loadModule(dir string) *cachedModule {
 		if err != nil {
 			return nil // invalid go.mod file
 		}
-		return &cachedModule{
-			absDir: dir,
-			file:   file,
-		}
+		mod := &cachedModule{absDir: dir, file: file}
+		mod.localPrefix = sync.OnceValue(mod.findLocalPrefix)
+		return mod
 	}()
-	cachedModuleByDir.Store(dir, mod)
-	return mod
+	// If we raced, share one entry, so that its local prefix is found once.
+	actual, _ := cachedModuleByDir.LoadOrStore(dir, mod)
+	return actual.(*cachedModule)
+}
+
+// findLocalPrefix returns the default -local for the module: the prefix which
+// its path shares with the modules used by go.work, if any. A module sharing
+// only its first path element, such as a host, is ignored unless that is its path.
+func (m *cachedModule) findLocalPrefix() string {
+	prefix := m.file.Module.Mod.Path
+	for _, dir := range workUseDirs(m.absDir) {
+		other := loadModule(dir)
+		if other == nil || other.absDir != dir || other.file.Module == nil {
+			continue // no valid go.mod in dir
+		}
+		otherPath := other.file.Module.Mod.Path
+		common := commonPathPrefix(prefix, otherPath)
+		if common != "" && (strings.Contains(common, "/") || common == otherPath) {
+			prefix = common
+		}
+	}
+	return prefix
+}
+
+// workUseDirs returns the directories used by the nearest go.work file in dir
+// or its parents, up to one holding .git, as a go.work beyond a repository
+// is likely a developer's own. Used directories outside the one holding go.work
+// are left out for the same reason.
+func workUseDirs(dir string) []string {
+	for {
+		path := filepath.Join(dir, "go.work")
+		fdSem <- true
+		data, err := os.ReadFile(path)
+		<-fdSem
+		if err == nil {
+			work, err := modfile.ParseWork(path, data, nil)
+			if err != nil {
+				return nil // invalid go.work file
+			}
+			var dirs []string
+			for _, use := range work.Use {
+				if useDir := filepath.FromSlash(use.Path); filepath.IsLocal(useDir) {
+					dirs = append(dirs, filepath.Join(dir, useDir))
+				}
+			}
+			return dirs
+		}
+		// Note that .git is a file in a linked worktree or a submodule.
+		parent := filepath.Dir(dir)
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil || parent == dir {
+			return nil
+		}
+		dir = parent
+	}
+}
+
+// commonPathPrefix returns the longest prefix of whole path elements in a and b.
+func commonPathPrefix(a, b string) string {
+	// Drop the last element of a until b is within it.
+	for a != "" && b != a && !strings.HasPrefix(b, a+"/") {
+		a = a[:max(strings.LastIndexByte(a, '/'), 0)]
+	}
+	return a
 }
 
 func fileWeight(path string, info fs.FileInfo) int64 {
