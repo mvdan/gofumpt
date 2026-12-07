@@ -1304,10 +1304,9 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 
 	case *ast.BasicLit:
 		// Octal number literals were introduced in Go 1.13.
-		if goversion.Compare(f.LangVersion, "go1.13") >= 0 {
-			if node.Kind == token.INT && rxOctalInteger.MatchString(node.Value) {
-				node.Value = "0o" + node.Value[1:]
-			}
+		if node.Kind == token.INT && rxOctalInteger.MatchString(node.Value) &&
+			goversion.Compare(f.LangVersion, "go1.13") >= 0 {
+			node.Value = "0o" + node.Value[1:]
 		}
 
 	case *ast.AssignStmt:
