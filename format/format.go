@@ -560,10 +560,13 @@ func (f *fumpter) inlineComment(pos, limit token.Pos) *ast.Comment {
 }
 
 // splitTrailingCommas puts each element of a list on its own line when a comma
-// ends it on its closing token's line, as in "f(a, b,)". gofmt drops such commas.
+// ends it right before its closing token, as in "f(a, b,)". gofmt drops such commas.
 // go/printer drops the parentheses of a lone unnamed result and prints a lone
 // index on one line, so neither is split.
 func (f *fumpter) splitTrailingCommas() {
+	if !hasTrailingComma(f.src) {
+		return // most files have none, so skip the walk
+	}
 	fields := func(list *ast.FieldList) {
 		if list != nil {
 			splitTrailingComma(f, list.Opening, list.Closing, list.List)
@@ -592,14 +595,29 @@ func (f *fumpter) splitTrailingCommas() {
 	})
 }
 
+// hasTrailingComma reports whether src may have a comma followed by a closing
+// token, with only spaces in between.
+func hasTrailingComma(src []byte) bool {
+	for {
+		i := bytes.IndexByte(src, ',')
+		if i < 0 {
+			return false
+		}
+		src = bytes.TrimLeft(src[i+1:], " \t")
+		if len(src) > 0 && strings.IndexByte(")]}", src[0]) >= 0 {
+			return true
+		}
+	}
+}
+
 func splitTrailingComma[N ast.Node](f *fumpter, opening, closing token.Pos, elems []N) {
 	if len(elems) == 0 {
 		return
 	}
-	// A comma right after the last element or "...", on the closing line.
+	// Only a comma, spaces, and the "..." of a variadic call.
 	// No rule has moved lines yet, so the bytes tell.
 	gap := f.src[f.Offset(elems[len(elems)-1].End()):f.Offset(closing)]
-	if !bytes.HasPrefix(bytes.TrimLeft(gap, " \t."), []byte(",")) || bytes.IndexByte(gap, '\n') >= 0 {
+	if string(bytes.Trim(gap, " \t.")) != "," {
 		return
 	}
 	prevEnd := opening

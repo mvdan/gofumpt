@@ -15,8 +15,10 @@ package p
 func f(a int, b string,) (int, error,) {
 	g(a, b,)
 	g(a, b /* , */)
-	// Only a comma right after the last element counts.
-	g(a, b /* c */, /* d */)
+	g(a, b, )
+	// Comments next to the comma are not supported.
+	g(a, b /* c */,)
+	g(a, b, /* c */)
 	g(xs...,)
 	g(h(a, b,), c)
 	g(a,
@@ -59,8 +61,13 @@ func f(
 		b,
 	)
 	g(a, b /* , */)
-	// Only a comma right after the last element counts.
-	g(a, b /* c */ /* d */)
+	g(
+		a,
+		b,
+	)
+	// Comments next to the comma are not supported.
+	g(a, b /* c */)
+	g(a, b /* c */)
 	g(
 		xs...,
 	)
