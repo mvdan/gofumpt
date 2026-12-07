@@ -24,19 +24,24 @@ import (
 
 // parse parses src, which was read from the named file,
 // as a Go source file, declaration, or statement list.
+//
+// NOTE(gofumpt): parse also returns the source it parsed, wrapping any
+// fragment, for gofumpt's rules.
 func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool) (
 	file *ast.File,
+	parsed []byte,
 	sourceAdj func(src []byte, indent int) []byte,
 	indentAdj int,
 	err error,
 ) {
 	// Try as whole source file.
+	parsed = src
 	file, err = parser.ParseFile(fset, filename, src, parserMode)
 	// If there's no error, return. If the error is that the source file didn't begin with a
 	// package line and source fragments are ok, fall through to
 	// try as a source fragment. Stop and return on any other error.
 	if err == nil || !fragmentOk || !strings.Contains(err.Error(), "expected 'package'") {
-		return file, sourceAdj, indentAdj, err
+		return file, parsed, sourceAdj, indentAdj, err
 	}
 
 	// If this is a declaration list, make it a source file
@@ -44,6 +49,7 @@ func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool) (
 	// Insert using a ';', not a newline, so that the line numbers
 	// in psrc match the ones in src.
 	psrc := append([]byte("package p;"), src...)
+	parsed = psrc
 	file, err = parser.ParseFile(fset, filename, psrc, parserMode)
 	if err == nil {
 		sourceAdj = func(src []byte, indent int) []byte {
@@ -52,13 +58,13 @@ func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool) (
 			src = src[indent+len("package p\n"):]
 			return bytes.TrimSpace(src)
 		}
-		return file, sourceAdj, indentAdj, err
+		return file, parsed, sourceAdj, indentAdj, err
 	}
 	// If the error is that the source file didn't begin with a
 	// declaration, fall through to try as a statement list.
 	// Stop and return on any other error.
 	if !strings.Contains(err.Error(), "expected declaration") {
-		return file, sourceAdj, indentAdj, err
+		return file, parsed, sourceAdj, indentAdj, err
 	}
 
 	// If this is a statement list, make it a source file
@@ -68,6 +74,7 @@ func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool) (
 	// in fsrc match the ones in src. Add an extra '\n' before the '}'
 	// to make sure comments are flushed before the '}'.
 	fsrc := append(append([]byte("package p; func _() {"), src...), '\n', '\n', '}')
+	parsed = fsrc
 	file, err = parser.ParseFile(fset, filename, fsrc, parserMode)
 	if err == nil {
 		sourceAdj = func(src []byte, indent int) []byte {
@@ -89,7 +96,7 @@ func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool) (
 	}
 
 	// Succeeded, or out of options.
-	return file, sourceAdj, indentAdj, err
+	return file, parsed, sourceAdj, indentAdj, err
 }
 
 // format formats the given package file originally obtained from src

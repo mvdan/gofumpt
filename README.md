@@ -484,6 +484,34 @@ which require them (such as `chan (<-chan T)`), are kept as is.
 
 </details>
 
+**A trailing comma on the closing line puts each element on its own line**
+
+<details><summary><i>Example</i></summary>
+
+```go
+func f(a int, b string,) {
+	g(a, b,)
+}
+```
+
+```go
+func f(
+	a int,
+	b string,
+) {
+	g(
+		a,
+		b,
+	)
+}
+```
+
+This covers parameters, results, call arguments, composite literals, and type
+parameters and arguments. gofmt removes such commas, so formatted code is
+unaffected. The `format.File` Go API lacks the source, so it skips this rule.
+
+</details>
+
 ### Extra rules behind `-extra`
 
 **Adjacent parameters with the same type should be grouped together**

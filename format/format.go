@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/tools/go/ast/astutil"
 
+	"mvdan.cc/gofumpt/internal/filesrc"
 	"mvdan.cc/gofumpt/internal/govendor/go/format"
 	"mvdan.cc/gofumpt/internal/govendor/go/printer"
 	"mvdan.cc/gofumpt/internal/version"
@@ -147,7 +148,7 @@ func Source(src []byte, opts Options) ([]byte, error) {
 		return nil, err
 	}
 
-	File(fset, file, opts)
+	fileWithSource(fset, file, src, opts)
 
 	var buf bytes.Buffer
 	if err := format.Node(&buf, fset, file); err != nil {
@@ -159,7 +160,20 @@ func Source(src []byte, opts Options) ([]byte, error) {
 // File modifies a file and fset in place to follow gofumpt's format. The
 // changes might include manipulating adding or removing newlines in fset,
 // modifying the position of nodes, or modifying literal values.
+// Unlike [Source], File lacks the source, so it does not split lists with a
+// trailing comma.
 func File(fset *token.FileSet, file *ast.File, opts Options) {
+	fileWithSource(fset, file, nil, opts)
+}
+
+func init() {
+	filesrc.File = func(fset *token.FileSet, file *ast.File, src []byte, opts any) {
+		fileWithSource(fset, file, src, opts.(Options))
+	}
+}
+
+// fileWithSource is [File] with the file's source, if known.
+func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Options) {
 	// Sort imports first, as gofmt does; the rules expect them sorted,
 	// and go/format would only sort them when printing.
 	ast.SortImports(fset, file)
@@ -181,10 +195,15 @@ func File(fset *token.FileSet, file *ast.File, opts Options) {
 		file:    fset.File(file.Pos()),
 		fset:    fset,
 		astFile: file,
+		src:     src,
 		Options: opts,
 
 		minSplitFactor: 0.4,
 		commentTexts:   make(map[*ast.Comment]string),
+	}
+	if src != nil {
+		// Before any rule moves lines or rewrites nodes.
+		f.splitTrailingCommas()
 	}
 	f.dropEmptyComments()
 	f.splitBuildConstraints()
@@ -473,6 +492,9 @@ type fumpter struct {
 
 	astFile *ast.File
 
+	// src is astFile's source, if known.
+	src []byte
+
 	// blockLevel is the number of indentation blocks we're currently under.
 	// It is used to approximate the levels of indentation a line will end
 	// up with.
@@ -530,6 +552,60 @@ func (f *fumpter) inlineComment(pos, limit token.Pos) *ast.Comment {
 		return comment
 	}
 	return nil
+}
+
+// splitTrailingCommas puts each element of a list on its own line when a comma
+// ends it on its closing token's line, as in "f(a, b,)". gofmt drops such commas.
+// go/printer drops the parentheses of a lone unnamed result and prints a lone
+// index on one line, so neither is split.
+func (f *fumpter) splitTrailingCommas() {
+	fields := func(list *ast.FieldList) {
+		if list != nil {
+			splitTrailingComma(f, list.Opening, list.Closing, list.List)
+		}
+	}
+	ast.Inspect(f.astFile, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.CallExpr:
+			splitTrailingComma(f, node.Lparen, node.Rparen, node.Args)
+		case *ast.CompositeLit:
+			splitTrailingComma(f, node.Lbrace, node.Rbrace, node.Elts)
+		case *ast.FuncType:
+			fields(node.TypeParams)
+			fields(node.Params)
+			if res := node.Results; res != nil && (len(res.List) != 1 || res.List[0].Names != nil) {
+				fields(res)
+			}
+		case *ast.TypeSpec:
+			fields(node.TypeParams)
+		case *ast.FuncDecl:
+			fields(node.Recv)
+		case *ast.IndexListExpr:
+			splitTrailingComma(f, node.Lbrack, node.Rbrack, node.Indices)
+		}
+		return true
+	})
+}
+
+func splitTrailingComma[N ast.Node](f *fumpter, opening, closing token.Pos, elems []N) {
+	if len(elems) == 0 {
+		return
+	}
+	// A comma right after the last element or "...", on the closing line.
+	// No rule has moved lines yet, so the bytes tell.
+	gap := f.src[f.Offset(elems[len(elems)-1].End()):f.Offset(closing)]
+	if !bytes.HasPrefix(bytes.TrimLeft(gap, " \t."), []byte(",")) || bytes.IndexByte(gap, '\n') >= 0 {
+		return
+	}
+	prevEnd := opening
+	for _, elem := range elems {
+		// Another line break here would leave an empty line.
+		if f.Line(prevEnd) == f.Line(elem.Pos()) {
+			f.addNewline(elem.Pos())
+		}
+		prevEnd = elem.End()
+	}
+	f.addNewline(closing)
 }
 
 // addNewline is a hack to let us force a newline at a certain position.

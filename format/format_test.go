@@ -63,3 +63,25 @@ import (
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(string(got), string(want)))
 }
+
+func TestSourceSplitsTrailingCommas(t *testing.T) {
+	t.Parallel()
+
+	// Unlike format.File, format.Source sees the trailing comma.
+	in := []byte(`
+package p
+
+var _ = f(a, b,)
+`[1:])
+	want := []byte(`
+package p
+
+var _ = f(
+	a,
+	b,
+)
+`[1:])
+	got, err := format.Source(in, format.Options{})
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(string(got), string(want)))
+}

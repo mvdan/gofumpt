@@ -35,6 +35,7 @@ import (
 	// copies frozen at a specific Go version, so gofumpt's output is
 	// reproducible regardless of the user's Go toolchain.
 	gformat "mvdan.cc/gofumpt/format"
+	"mvdan.cc/gofumpt/internal/filesrc"
 	"mvdan.cc/gofumpt/internal/govendor/diff"
 	"mvdan.cc/gofumpt/internal/govendor/go/printer"
 	gversion "mvdan.cc/gofumpt/internal/version"
@@ -329,7 +330,7 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 	// If we are formatting stdin, we accept a program fragment in lieu of a
 	// complete source file.
 	fragmentOk := info == nil
-	file, sourceAdj, indentAdj, err := parse(fileSet, filename, src, fragmentOk)
+	file, parsed, sourceAdj, indentAdj, err := parse(fileSet, filename, src, fragmentOk)
 	if err != nil {
 		return err
 	}
@@ -371,7 +372,8 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 	// Otherwise, we don't apply them on generated files.
 	// We also skip walking vendor directories entirely, but that happens elsewhere.
 	if explicit || !isGenerated(file) {
-		gformat.File(fileSet, file, gformat.Options{
+		// Like gformat.File, but with the source, which some rules need.
+		filesrc.File(fileSet, file, parsed, gformat.Options{
 			LangVersion: lang,
 			ModulePath:  modpath,
 			Extra:       extraRules,

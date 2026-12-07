@@ -1,0 +1,136 @@
+exec gofumpt -w foo.go
+cmp foo.go foo.go.golden
+
+exec gofumpt -d foo.go.golden
+! stdout .
+
+# Fragments are parsed with some wrapping; the rule must still apply.
+stdin fragment.go
+exec gofumpt
+cmp stdout fragment.go.golden
+
+-- foo.go --
+package p
+
+func f(a int, b string,) (int, error,) {
+	g(a, b,)
+	g(a, b /* , */)
+	// Only a comma right after the last element counts.
+	g(a, b /* c */, /* d */)
+	g(xs...,)
+	g(h(a, b,), c)
+	g(a,
+		b, c,)
+	g( /* c */ a, b,)
+	_ = []int{1, 2, 3,}
+	_ = T{A: 1, B: 2,}
+	_ = m[k,]
+	_ = F[int, string,]
+	return g(func() {
+		h()
+	}, b,)
+}
+
+func f2[A any, B any,]() {}
+
+type T[A any, B any,] struct{ a, b int }
+
+func (t T,) f4(a func() (int,),) (x int,) { return }
+
+// Lists without a trailing comma on the closing token's line are left alone.
+func f3(a int, b int) {
+	g(a, b)
+	g(
+		a, b,
+	)
+}
+-- foo.go.golden --
+package p
+
+func f(
+	a int,
+	b string,
+) (
+	int,
+	error,
+) {
+	g(
+		a,
+		b,
+	)
+	g(a, b /* , */)
+	// Only a comma right after the last element counts.
+	g(a, b /* c */ /* d */)
+	g(
+		xs...,
+	)
+	g(h(
+		a,
+		b,
+	), c)
+	g(
+		a,
+		b,
+		c,
+	)
+	g( /* c */
+		a,
+		b,
+	)
+	_ = []int{
+		1,
+		2,
+		3,
+	}
+	_ = T{
+		A: 1,
+		B: 2,
+	}
+	_ = m[k]
+	_ = F[
+		int,
+		string,
+	]
+	return g(
+		func() {
+			h()
+		},
+		b,
+	)
+}
+
+func f2[
+	A any,
+	B any,
+]() {
+}
+
+type T[
+	A any,
+	B any,
+] struct{ a, b int }
+
+func (
+	t T,
+) f4(
+	a func() int,
+) (
+	x int,
+) {
+	return
+}
+
+// Lists without a trailing comma on the closing token's line are left alone.
+func f3(a int, b int) {
+	g(a, b)
+	g(
+		a, b,
+	)
+}
+-- fragment.go --
+g(a, b,)
+-- fragment.go.golden --
+g(
+	a,
+	b,
+)
