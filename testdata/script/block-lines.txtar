@@ -1,0 +1,331 @@
+exec gofumpt -w foo.go
+cmp foo.go foo.go.golden
+
+exec gofumpt -d foo.go.golden
+! stdout .
+
+-- foo.go --
+package p
+
+func f() {
+	if true {
+
+		println()
+	}
+
+	for true {
+		println()
+
+	}
+
+	{
+
+
+		println(1, 2,
+			3, 4, `foo
+			bar`)
+
+
+	}
+
+	{
+
+		// comment directly before
+		println()
+
+		// comment after
+
+	}
+
+	{
+
+		// comment before
+
+		println()
+		// comment directly after
+
+	}
+
+	// For readability; the empty line helps separate the multi-line
+	// condition from the body.
+	if true &&
+		true {
+
+		println()
+	}
+	for true &&
+		true {
+
+		println()
+	}
+	if true &&
+		true {
+
+		// documented single statement
+		println()
+	}
+
+	// The condition is printed on one line.
+	if !
+	true {
+
+		println()
+	}
+	if true &&
+		true {
+
+		println()
+		println()
+
+	}
+	if true &&
+		true {
+		println()
+	} else {
+
+		println()
+	}
+
+	if true {
+
+		println()
+		println()
+
+	}
+
+	for true {
+
+		println()
+		println()
+
+	}
+
+	{
+
+		println()
+		println()
+
+	}
+
+	switch {
+
+	case true:
+		println()
+
+	case false:
+		println()
+
+	}
+
+	// An empty line before "} else" may separate the branches.
+	if true {
+
+		println()
+		println()
+
+	} else if false {
+		println()
+		println()
+
+	} else {
+
+		println()
+		println()
+
+	}
+	if true {
+		println()
+		println()
+		// comment after
+
+	} else {
+		println()
+	}
+
+	// Unless the block has a lone statement.
+	if true {
+		println()
+
+	} else {
+		println()
+	}
+
+	for true {
+		println()
+		if true {
+			println()
+		}
+
+	}
+
+	// A comment on the first case is like any other leading comment.
+	switch {
+
+	// first
+	case true:
+		println()
+
+	// second
+	case false:
+		println()
+	}
+
+	// Unlike a multi-line condition, a multi-line composite literal
+	// ends with a dedented line which separates it from the body.
+	for _, s := range []string{
+		"foo",
+		"bar",
+	} {
+
+		println(s)
+		println()
+	}
+}
+-- foo.go.golden --
+package p
+
+func f() {
+	if true {
+		println()
+	}
+
+	for true {
+		println()
+	}
+
+	{
+		println(1, 2,
+			3, 4, `foo
+			bar`)
+	}
+
+	{
+		// comment directly before
+		println()
+
+		// comment after
+	}
+
+	{
+		// comment before
+
+		println()
+		// comment directly after
+	}
+
+	// For readability; the empty line helps separate the multi-line
+	// condition from the body.
+	if true &&
+		true {
+
+		println()
+	}
+	for true &&
+		true {
+
+		println()
+	}
+	if true &&
+		true {
+
+		// documented single statement
+		println()
+	}
+
+	// The condition is printed on one line.
+	if !true {
+		println()
+	}
+	if true &&
+		true {
+
+		println()
+		println()
+	}
+	if true &&
+		true {
+		println()
+	} else {
+		println()
+	}
+
+	if true {
+		println()
+		println()
+	}
+
+	for true {
+		println()
+		println()
+	}
+
+	{
+		println()
+		println()
+	}
+
+	switch {
+	case true:
+		println()
+
+	case false:
+		println()
+	}
+
+	// An empty line before "} else" may separate the branches.
+	if true {
+		println()
+		println()
+
+	} else if false {
+		println()
+		println()
+
+	} else {
+		println()
+		println()
+	}
+	if true {
+		println()
+		println()
+		// comment after
+
+	} else {
+		println()
+	}
+
+	// Unless the block has a lone statement.
+	if true {
+		println()
+	} else {
+		println()
+	}
+
+	for true {
+		println()
+		if true {
+			println()
+		}
+	}
+
+	// A comment on the first case is like any other leading comment.
+	switch {
+	// first
+	case true:
+		println()
+
+	// second
+	case false:
+		println()
+	}
+
+	// Unlike a multi-line condition, a multi-line composite literal
+	// ends with a dedented line which separates it from the body.
+	for _, s := range []string{
+		"foo",
+		"bar",
+	} {
+		println(s)
+		println()
+	}
+}

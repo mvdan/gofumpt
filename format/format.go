@@ -1192,25 +1192,27 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 
 		var sign *ast.FuncType
 		var cond ast.Expr
+		var keepEnd bool
 		switch parent := c.Parent().(type) {
 		case *ast.FuncDecl:
 			sign = parent.Type
 		case *ast.FuncLit:
 			sign = parent.Type
 		case *ast.IfStmt:
-			cond = parent.Cond
+			if parent.Body == node {
+				cond = parent.Cond
+				// An empty line before "} else" can separate the branches,
+				// much like the cases in a switch.
+				keepEnd = parent.Else != nil && len(node.List) > 1
+			}
 		case *ast.ForStmt:
 			cond = parent.Cond
 		}
 
-		if len(node.List) > 1 && sign == nil {
-			// only if we have a single statement, or if
-			// it's a func body.
-			break
-		}
 		bodyPos, bodyEnd := bodySpan(node.List, comments)
-
-		f.removeLinesBetween(bodyEnd, node.Rbrace)
+		if !keepEnd {
+			f.removeLinesBetween(bodyEnd, node.Rbrace)
+		}
 
 		// go/printer may join a condition's lines, such as in "!\nx".
 		if cond != nil && f.Line(cond.Pos()) != f.Line(cond.End()) && !f.printsOnOneLine(cond) {

@@ -549,7 +549,6 @@ func (p *printer) fieldList(fields *ast.FieldList, isStruct, isIncomplete bool) 
 	}
 
 	if isStruct {
-
 		sep := vtab
 		if len(list) == 1 {
 			sep = blank
@@ -636,7 +635,6 @@ func (p *printer) fieldList(fields *ast.FieldList, isStruct, isIncomplete bool) 
 			p.flush(p.posFor(rbrace), token.RBRACE) // make sure we don't lose the last line comment
 			p.setLineComment("// contains filtered or unexported methods")
 		}
-
 	}
 	p.print(unindent, formfeed)
 	p.setPos(rbrace)

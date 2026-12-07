@@ -59,21 +59,32 @@ func foo() {
 
 </details>
 
-**No empty lines around function bodies**
+**No empty lines at the start or end of a block**
+
+An empty line may still follow a multi-line `if` or `for` condition,
+or come before `} else` when the block has more than one statement.
 
 <details><summary><i>Example</i></summary>
 
 ```go
 func foo() {
 
-	println("bar")
+	for _, s := range list {
+
+		println(s)
+		println("bar")
+
+	}
 
 }
 ```
 
 ```go
 func foo() {
-	println("bar")
+	for _, s := range list {
+		println(s)
+		println("bar")
+	}
 }
 ```
 
@@ -109,25 +120,6 @@ func bar(s string,
 	i int,
 ) {
 	println("bar")
-}
-```
-
-</details>
-
-**No empty lines around a lone statement (or comment) in a block**
-
-<details><summary><i>Example</i></summary>
-
-```go
-if err != nil {
-
-	return err
-}
-```
-
-```go
-if err != nil {
-	return err
 }
 ```
 
