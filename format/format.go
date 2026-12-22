@@ -168,7 +168,13 @@ func Source(src []byte, opts Options) ([]byte, error) {
 	fileWithSource(fset, file, src, opts)
 
 	var buf bytes.Buffer
-	if err := format.Node(&buf, fset, file); err != nil {
+	buf.Grow(len(src))
+	// Imports are already sorted. format.Node would print and reparse
+	// the entire file to sort any parenthesized import declaration.
+	// Keep the printer settings in sync with gofmt.go.
+	const normalizeNumbers = 1 << 30
+	cfg := printer.Config{Mode: printer.UseSpaces | printer.TabIndent | normalizeNumbers, Tabwidth: 8}
+	if err := cfg.Fprint(&buf, fset, file); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -335,7 +341,7 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 func (f *fumpter) docTokens(docs map[*ast.CommentGroup]**ast.CommentGroup) map[token.Pos]bool {
 	tokens := make(map[token.Pos]bool)
 	addDoc := func(doc **ast.CommentGroup) {
-		if docs != nil {
+		if docs != nil && *doc != nil {
 			docs[*doc] = doc
 		}
 	}
@@ -404,7 +410,7 @@ func (f *fumpter) dropEmptyComments() {
 	if !slices.ContainsFunc(f.astFile.Comments, isEmpty) {
 		return
 	}
-	docs := make(map[*ast.CommentGroup]**ast.CommentGroup)
+	docs := make(map[*ast.CommentGroup]**ast.CommentGroup, len(f.astFile.Comments))
 	tokens := f.docTokens(docs)
 	f.astFile.Comments = slices.DeleteFunc(f.astFile.Comments, func(group *ast.CommentGroup) bool {
 		if !isEmpty(group) || !tokens[group.End()+1] {
@@ -433,13 +439,19 @@ func (f *fumpter) splitBuildConstraints() {
 		return [2]bool{constraint.IsGoBuild(c.Text), constraint.IsPlusBuild(c.Text)}
 	}
 	general := func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "/*") }
-	var comments []*ast.CommentGroup
+	comments := make([]*ast.CommentGroup, 0, len(f.astFile.Comments))
+groups:
 	for _, group := range f.astFile.Comments {
 		list, keep := group.List, -1
 		for len(list) > 0 {
 			n := 1
 			for n < len(list) && kind(list[n]) == kind(list[0]) {
 				n++
+			}
+			if keep < 0 && n == len(list) {
+				// No split needed; reuse the original group.
+				comments = append(comments, group)
+				continue groups
 			}
 			run := list[:n]
 			other := kind(run[0]) == [2]bool{}
@@ -821,7 +833,8 @@ func (f *fumpter) printsOnOneLine(node ast.Node) bool {
 		panic(fmt.Sprintf("unexpected print error: %v", err))
 	}
 	// A trailing line comment, such as a spec's, ends with a newline.
-	return !bytes.Contains(bytes.TrimSuffix(buf.Bytes(), []byte("\n")), []byte("\n"))
+	i := bytes.IndexByte(buf.Bytes(), '\n')
+	return i < 0 || i == buf.Len()-1
 }
 
 // keepsLineBreak reports whether node contains a composite literal, struct,
@@ -884,7 +897,7 @@ func (f *fumpter) printLength(node ast.Node, next token.Pos) int {
 
 	// Add the space taken by an inline comment.
 	if c := f.inlineComment(node.End(), next); c != nil {
-		fmt.Fprintf(&count, " %s", f.commentText(c))
+		count += byteCounter(1 + len(f.commentText(c)))
 	}
 
 	// Add an approximation of the indentation level. We can't know the
@@ -1352,12 +1365,13 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 			break
 		}
 		results := f.parentFuncTypes[len(f.parentFuncTypes)-1].Results
-		if results.NumFields() == 0 {
+		n := results.NumFields()
+		if n == 0 {
 			break
 		}
 
 		// The function has return values; let's clothe the return.
-		var names []ast.Expr
+		names := make([]ast.Expr, 0, n)
 		for _, result := range results.List {
 			for _, ident := range result.Names {
 				name := ident.Name
@@ -1371,7 +1385,9 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				})
 			}
 		}
-		node.Results = names
+		if len(names) > 0 {
+			node.Results = names
+		}
 	}
 }
 
@@ -1791,7 +1807,8 @@ func isCgoImport(decl *ast.GenDecl) bool {
 // joinStdImports ensures that all standard library imports are together and at
 // the top of the imports list.
 func (f *fumpter) joinStdImports(d *ast.GenDecl) {
-	var std, other []ast.Spec
+	std := make([]ast.Spec, 0, len(d.Specs))
+	var other []ast.Spec
 	// Where the last std import in the top group ends.
 	stdEnd := d.Lparen
 	firstGroup := true
@@ -2038,17 +2055,18 @@ func (f *fumpter) groupImportRun(specs []ast.Spec, imps []groupedImport) bool {
 	slots := make([]slot, len(specs))
 	// Third party imports first, keeping the order within each group.
 	sorted := make([]groupedImport, 0, len(imps))
-	var local []groupedImport
 	for i, imp := range imps {
 		slots[i] = slot{imp.spec.Pos(), imp.spec.End()}
-		if imp.local {
-			local = append(local, imp)
-		} else {
+		if !imp.local {
 			sorted = append(sorted, imp)
 		}
 	}
 	split := len(sorted) // where the local imports begin
-	sorted = append(sorted, local...)
+	for _, imp := range imps {
+		if imp.local {
+			sorted = append(sorted, imp)
+		}
+	}
 	// The comments which may move; found now, while they are still sorted.
 	lastLine := f.Line(slots[len(slots)-1].end)
 	comments := f.commentsBetween(slots[0].start, f.lineEnd(lastLine)+1)
@@ -2239,5 +2257,8 @@ func containsAnyDirective(group *ast.CommentGroup) bool {
 // so it must not make a directive.
 func isDirective(text string) bool {
 	body := strings.TrimPrefix(text, "//")
+	if len(body) == 0 || body[0] == ' ' || body[0] == '\t' {
+		return false
+	}
 	return rxCommentDirective.MatchString(strings.TrimRightFunc(body, unicode.IsSpace))
 }

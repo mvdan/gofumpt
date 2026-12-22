@@ -4,12 +4,31 @@
 package format_test
 
 import (
+	"os"
 	"testing"
 
 	"github.com/go-quicktest/qt"
 
 	"mvdan.cc/gofumpt/format"
 )
+
+func BenchmarkSource(b *testing.B) {
+	for _, path := range []string{"../doc.go", "format_test.go", "format.go", "../gofmt.go"} {
+		b.Run(path, func(b *testing.B) {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.SetBytes(int64(len(src)))
+			for b.Loop() {
+				if _, err := format.Source(src, format.Options{}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
 
 func TestSourceIncludesSimplify(t *testing.T) {
 	t.Parallel()
@@ -62,6 +81,24 @@ import (
 	got, err := format.Source(in, format.Options{})
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(string(got), string(want)))
+}
+
+func TestSourcePrinterMode(t *testing.T) {
+	t.Parallel()
+
+	in := []byte("package p\nimport (\"os\"; \"fmt\")\nfunc f(){fmt.Fprint(os.Stdout, 0XFF)}\n")
+	want := `package p
+
+import (
+	"fmt"
+	"os"
+)
+
+func f() { fmt.Fprint(os.Stdout, 0xFF) }
+`
+	got, err := format.Source(in, format.Options{})
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(string(got), want))
 }
 
 func TestSourceSplitsTrailingCommas(t *testing.T) {
