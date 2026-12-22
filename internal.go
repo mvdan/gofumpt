@@ -113,6 +113,7 @@ func format(
 	if sourceAdj == nil {
 		// Complete source file.
 		var buf bytes.Buffer
+		buf.Grow(len(src)) // NOTE(gofumpt): output is usually close to the input size.
 		err := cfg.Fprint(&buf, fset, file)
 		if err != nil {
 			return nil, err
