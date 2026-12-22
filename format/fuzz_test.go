@@ -6,7 +6,6 @@ package format
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"go/ast"
 	"go/build/constraint"
 	"go/constant"
@@ -15,6 +14,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -43,6 +43,7 @@ func FuzzFormat(f *testing.F) {
 		}
 	}
 
+	diagnose := []byte("//gofumpt:diagnose")
 	f.Fuzz(func(t *testing.T, src string,
 		majorVersion int8, // Empty version if negative, 1.N otherwise.
 		extraRules bool,
@@ -55,7 +56,7 @@ func FuzzFormat(f *testing.F) {
 			opts.ModulePath = "this.org/mod"
 		}
 		if majorVersion >= 0 {
-			opts.LangVersion = fmt.Sprintf("go1.%d", majorVersion)
+			opts.LangVersion = "go1." + strconv.Itoa(int(majorVersion))
 		}
 
 		// go/printer counts a form feed in a comment or literal as a line
@@ -96,7 +97,7 @@ func FuzzFormat(f *testing.F) {
 		assertUnchanged(again, err, "gofmt -s changes the formatted source")
 
 		// //gofumpt:diagnose comments are rewritten to include the options.
-		if opts.ExtraRules && !bytes.Contains(formatted, []byte("//gofumpt:diagnose")) {
+		if opts.ExtraRules && !bytes.Contains(formatted, diagnose) {
 			noExtra := opts
 			noExtra.ExtraRules = false
 			noExtra.Extra = Extra{}
