@@ -13,7 +13,7 @@ import (
 )
 
 func BenchmarkSource(b *testing.B) {
-	for _, path := range []string{"format_test.go", "format.go", "../gofmt.go"} {
+	for _, path := range []string{"../doc.go", "format_test.go", "format.go", "../gofmt.go"} {
 		b.Run(path, func(b *testing.B) {
 			src, err := os.ReadFile(path)
 			if err != nil {
@@ -81,6 +81,24 @@ import (
 	got, err := format.Source(in, format.Options{})
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(string(got), string(want)))
+}
+
+func TestSourcePrinterMode(t *testing.T) {
+	t.Parallel()
+
+	in := []byte("package p\nimport (\"os\"; \"fmt\")\nfunc f(){fmt.Fprint(os.Stdout, 0XFF)}\n")
+	want := `package p
+
+import (
+	"fmt"
+	"os"
+)
+
+func f() { fmt.Fprint(os.Stdout, 0xFF) }
+`
+	got, err := format.Source(in, format.Options{})
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(string(got), want))
 }
 
 func TestSourceSplitsTrailingCommas(t *testing.T) {
