@@ -24,30 +24,6 @@ func TestMain(m *testing.M) {
 	})
 }
 
-func TestOutputErrors(t *testing.T) {
-	// Not parallel: processFile reads the command-line flags.
-	oldList, oldDiff := *list, *doDiff
-	defer func() { *list, *doDiff = oldList, oldDiff }()
-	for _, flag := range []string{"-l", "-d"} {
-		t.Run(flag, func(t *testing.T) {
-			*list, *doDiff = flag == "-l", flag == "-d"
-			reader, writer := io.Pipe()
-			reader.Close()
-			defer writer.Close()
-			r := &reporter{state: &reporterState{out: writer}}
-			err := processFile("input.go", nil, strings.NewReader("package p"), r, true)
-			qt.Assert(t, qt.ErrorIs(err, io.ErrClosedPipe))
-		})
-	}
-}
-
-func TestDiffAfterError(t *testing.T) {
-	s := newSequencer(1, io.Discard, io.Discard)
-	s.AddReport(io.ErrClosedPipe)
-	s.AddReport(errFormattingDiffers)
-	qt.Assert(t, qt.Equals(s.GetExitCode(), 2))
-}
-
 var update = flag.Bool("u", false, "update testscript output files")
 
 func TestScript(t *testing.T) {
@@ -80,4 +56,28 @@ func TestScript(t *testing.T) {
 	err = gotooltest.Setup(&p)
 	qt.Assert(t, qt.IsNil(err))
 	testscript.Run(t, p)
+}
+
+func TestOutputErrors(t *testing.T) {
+	// Not parallel: processFile reads the command-line flags.
+	oldList, oldDiff := *list, *doDiff
+	defer func() { *list, *doDiff = oldList, oldDiff }()
+	for _, flag := range []string{"-l", "-d"} {
+		t.Run(flag, func(t *testing.T) {
+			*list, *doDiff = flag == "-l", flag == "-d"
+			reader, writer := io.Pipe()
+			reader.Close()
+			defer writer.Close()
+			r := &reporter{state: &reporterState{out: writer}}
+			err := processFile("input.go", nil, strings.NewReader("package p"), r, true)
+			qt.Assert(t, qt.ErrorIs(err, io.ErrClosedPipe))
+		})
+	}
+}
+
+func TestDiffAfterError(t *testing.T) {
+	s := newSequencer(1, io.Discard, io.Discard)
+	s.AddReport(io.ErrClosedPipe)
+	s.AddReport(errFormattingDiffers)
+	qt.Assert(t, qt.Equals(s.GetExitCode(), 2))
 }
