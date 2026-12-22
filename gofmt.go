@@ -307,7 +307,8 @@ func (r *reporter) Report(err error) {
 	}
 	st := r.getState()
 	if err == errFormattingDiffers {
-		st.exitCode = 1
+		// NOTE(gofumpt): a diff must not hide an earlier error.
+		st.exitCode = max(st.exitCode, 1)
 	} else {
 		scanner.PrintError(st.err, err)
 		st.exitCode = 2
@@ -398,7 +399,9 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 	if !bytes.Equal(src, res) {
 		// formatting has changed
 		if *list {
-			fmt.Fprintln(r, filename)
+			if _, err := fmt.Fprintln(r, filename); err != nil {
+				return err
+			}
 		}
 		if *write {
 			if info == nil {
@@ -413,7 +416,9 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 		if *doDiff {
 			newName := filepath.ToSlash(filename)
 			oldName := newName + ".orig"
-			r.Write(diff.Diff(oldName, src, newName, res))
+			if _, err := r.Write(diff.Diff(oldName, src, newName, res)); err != nil {
+				return err
+			}
 			return errFormattingDiffers
 		}
 	}
