@@ -22,6 +22,13 @@ func TestMain(m *testing.M) {
 	})
 }
 
+func TestReadFileOpenError(t *testing.T) {
+	// Not parallel: readFile uses the shared fdSem.
+	_, err := readFile(filepath.Join(t.TempDir(), "missing.go"), nil, nil)
+	qt.Assert(t, qt.IsNotNil(err))
+	qt.Assert(t, qt.Equals(len(fdSem), 0))
+}
+
 var update = flag.Bool("u", false, "update testscript output files")
 
 func TestScript(t *testing.T) {

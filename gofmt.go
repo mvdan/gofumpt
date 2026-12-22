@@ -432,16 +432,14 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 func readFile(filename string, info fs.FileInfo, in io.Reader) ([]byte, error) {
 	if in == nil {
 		fdSem <- true
+		defer func() { <-fdSem }() // NOTE(gofumpt): also release on open failure.
 		var err error
 		f, err := os.Open(filename)
 		if err != nil {
 			return nil, err
 		}
 		in = f
-		defer func() {
-			f.Close()
-			<-fdSem
-		}()
+		defer f.Close()
 	}
 
 	// Compute the file's size and read its contents with minimal allocations.
@@ -530,15 +528,13 @@ func gofmtMain(s *sequencer) {
 
 	if *cpuprofile != "" {
 		fdSem <- true
+		defer func() { <-fdSem }() // NOTE(gofumpt): also release on create failure.
 		f, err := os.Create(*cpuprofile)
 		if err != nil {
 			s.AddReport(fmt.Errorf("creating cpu profile: %s", err))
 			return
 		}
-		defer func() {
-			f.Close()
-			<-fdSem
-		}()
+		defer f.Close()
 		pprof.StartCPUProfile(f)
 		defer pprof.StopCPUProfile()
 	}
