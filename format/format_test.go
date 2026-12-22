@@ -4,12 +4,31 @@
 package format_test
 
 import (
+	"os"
 	"testing"
 
 	"github.com/go-quicktest/qt"
 
 	"mvdan.cc/gofumpt/format"
 )
+
+func BenchmarkSource(b *testing.B) {
+	for _, path := range []string{"format_test.go", "format.go", "../gofmt.go"} {
+		b.Run(path, func(b *testing.B) {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.SetBytes(int64(len(src)))
+			for b.Loop() {
+				if _, err := format.Source(src, format.Options{}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
 
 func TestSourceIncludesSimplify(t *testing.T) {
 	t.Parallel()
