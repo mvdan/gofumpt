@@ -169,7 +169,12 @@ func Source(src []byte, opts Options) ([]byte, error) {
 
 	var buf bytes.Buffer
 	buf.Grow(len(src))
-	if err := format.Node(&buf, fset, file); err != nil {
+	// Imports are already sorted. format.Node would print and reparse
+	// the entire file to sort any parenthesized import declaration.
+	// Keep the printer settings in sync with gofmt.go.
+	const normalizeNumbers = 1 << 30
+	cfg := printer.Config{Mode: printer.UseSpaces | printer.TabIndent | normalizeNumbers, Tabwidth: 8}
+	if err := cfg.Fprint(&buf, fset, file); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -892,7 +897,7 @@ func (f *fumpter) printLength(node ast.Node, next token.Pos) int {
 
 	// Add the space taken by an inline comment.
 	if c := f.inlineComment(node.End(), next); c != nil {
-		fmt.Fprintf(&count, " %s", f.commentText(c))
+		count += byteCounter(1 + len(f.commentText(c)))
 	}
 
 	// Add an approximation of the indentation level. We can't know the
@@ -2252,5 +2257,8 @@ func containsAnyDirective(group *ast.CommentGroup) bool {
 // so it must not make a directive.
 func isDirective(text string) bool {
 	body := strings.TrimPrefix(text, "//")
+	if len(body) == 0 || body[0] == ' ' || body[0] == '\t' {
+		return false
+	}
 	return rxCommentDirective.MatchString(strings.TrimRightFunc(body, unicode.IsSpace))
 }
