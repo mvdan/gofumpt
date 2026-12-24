@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"flag"
+	"io/fs"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -54,4 +55,12 @@ func TestScript(t *testing.T) {
 	err = gotooltest.Setup(&p)
 	qt.Assert(t, qt.IsNil(err))
 	testscript.Run(t, p)
+}
+
+func TestReadFileOpenError(t *testing.T) {
+	// Not parallel, as fdSem is global.
+	_, err := readFile(filepath.Join(t.TempDir(), "missing.go"), nil, nil)
+	qt.Assert(t, qt.ErrorIs(err, fs.ErrNotExist))
+	// TODO: the slot should be released.
+	qt.Assert(t, qt.Equals(len(fdSem), 1))
 }
