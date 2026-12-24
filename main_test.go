@@ -71,6 +71,5 @@ func TestExitCodeErrorThenDiff(t *testing.T) {
 	s := newSequencer(1, io.Discard, io.Discard)
 	s.AddReport(fs.ErrNotExist)
 	s.AddReport(errFormattingDiffers)
-	// TODO: the diff should not hide the error.
-	qt.Assert(t, qt.Equals(s.GetExitCode(), 1))
+	qt.Assert(t, qt.Equals(s.GetExitCode(), 2))
 }

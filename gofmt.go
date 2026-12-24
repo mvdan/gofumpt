@@ -307,7 +307,7 @@ func (r *reporter) Report(err error) {
 	}
 	st := r.getState()
 	if err == errFormattingDiffers {
-		st.exitCode = 1
+		st.exitCode = max(st.exitCode, 1) // NOTE(gofumpt): do not hide an earlier error.
 	} else {
 		scanner.PrintError(st.err, err)
 		st.exitCode = 2
