@@ -432,16 +432,14 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 func readFile(filename string, info fs.FileInfo, in io.Reader) ([]byte, error) {
 	if in == nil {
 		fdSem <- true
+		defer func() { <-fdSem }() // NOTE(gofumpt): upstream leaks this if Open fails.
 		var err error
 		f, err := os.Open(filename)
 		if err != nil {
 			return nil, err
 		}
 		in = f
-		defer func() {
-			f.Close()
-			<-fdSem
-		}()
+		defer f.Close()
 	}
 
 	// Compute the file's size and read its contents with minimal allocations.

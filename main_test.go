@@ -61,6 +61,5 @@ func TestReadFileOpenError(t *testing.T) {
 	// Not parallel, as fdSem is global.
 	_, err := readFile(filepath.Join(t.TempDir(), "missing.go"), nil, nil)
 	qt.Assert(t, qt.ErrorIs(err, fs.ErrNotExist))
-	// TODO: the slot should be released.
-	qt.Assert(t, qt.Equals(len(fdSem), 1))
+	qt.Assert(t, qt.Equals(len(fdSem), 0))
 }
