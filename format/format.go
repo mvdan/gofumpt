@@ -167,8 +167,9 @@ func Source(src []byte, opts Options) ([]byte, error) {
 
 	fileWithSource(fset, file, src, opts)
 
+	// Not format.Node, which would print and parse again to sort grouped imports.
 	var buf bytes.Buffer
-	if err := format.Node(&buf, fset, file); err != nil {
+	if err := format.Config.Fprint(&buf, fset, file); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -191,8 +192,7 @@ func init() {
 
 // fileWithSource is [File] with the file's source, if known.
 func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Options) {
-	// Sort imports first, as gofmt does; the rules expect them sorted,
-	// and go/format would only sort them when printing.
+	// Sort imports first, as gofmt does; the rules expect them sorted.
 	ast.SortImports(fset, file)
 
 	if opts.ExtraRules {

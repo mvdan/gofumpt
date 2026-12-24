@@ -207,7 +207,7 @@ func fuzzGofmt(src []byte) ([]byte, error) {
 	ast.SortImports(fset, file)
 	simplify(file)
 	var buf bytes.Buffer
-	if err := format.Node(&buf, fset, file); err != nil {
+	if err := format.Config.Fprint(&buf, fset, file); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

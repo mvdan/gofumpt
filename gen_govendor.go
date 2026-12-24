@@ -31,6 +31,11 @@ var toVendor = []string{
 
 // Files added to the vendored packages, to export what gofumpt uses.
 var toAdd = map[string]string{
+	"go/format/export_gofumpt.go": `package format
+
+// Config is config, exported for gofumpt.
+var Config = config
+`,
 	"go/printer/export_gofumpt.go": `package printer
 
 import "go/ast"
