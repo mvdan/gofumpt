@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"flag"
+	"io"
 	"io/fs"
 	"os/exec"
 	"path/filepath"
@@ -62,4 +63,14 @@ func TestReadFileOpenError(t *testing.T) {
 	_, err := readFile(filepath.Join(t.TempDir(), "missing.go"), nil, nil)
 	qt.Assert(t, qt.ErrorIs(err, fs.ErrNotExist))
 	qt.Assert(t, qt.Equals(len(fdSem), 0))
+}
+
+func TestExitCodeErrorThenDiff(t *testing.T) {
+	t.Parallel()
+
+	s := newSequencer(1, io.Discard, io.Discard)
+	s.AddReport(fs.ErrNotExist)
+	s.AddReport(errFormattingDiffers)
+	// TODO: the diff should not hide the error.
+	qt.Assert(t, qt.Equals(s.GetExitCode(), 1))
 }
