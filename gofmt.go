@@ -79,10 +79,6 @@ var (
 	simplifyAST = flag.Bool("s", false, "")
 
 	// errors
-	// NOTE(gofumpt): sentinel used to drive exit code 1 when -d found
-	// formatting differences. Upstream gofmt does not change its exit code
-	// on -d; gofumpt's -d acts like `diff` so CI checks can rely on the
-	// nonzero exit. See reporter.Report below.
 	errFormattingDiffers = fmt.Errorf("formatting differs from gofumpt's")
 )
 
@@ -157,10 +153,6 @@ func initParserMode() {
 	}
 }
 
-// NOTE(gofumpt): split out from upstream's isGoFile. Upstream combined the
-// name check with `!f.IsDir()`, but gofumpt's WalkDir callback already
-// distinguishes directories, and explicit non-.go arguments are formatted too,
-// so the name-only test is needed independently.
 func isGoFilename(name string) bool {
 	return !strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".go")
 }
@@ -519,8 +511,6 @@ func gofmtMain(s *sequencer) {
 	}
 
 	// NOTE(gofumpt): print the gofumpt version if the user asks for it.
-	// -version dumps the build version and any embedded build-info fields
-	// (see internal/version), useful for bug reports and `//gofumpt:diagnose`.
 	if *showVersion {
 		fmt.Println(gversion.String(version))
 		return
@@ -556,9 +546,8 @@ func gofmtMain(s *sequencer) {
 		return
 	}
 
-	// NOTE(gofumpt): the argument-walking loop below is rewritten vs upstream.
-	// Upstream branched on os.Stat (file vs dir); gofumpt always uses
-	// filepath.WalkDir and tracks `explicit := path == arg` so that:
+	// NOTE(gofumpt): the argument-walking loop below differs from upstream in
+	// that it tracks `explicit := path == arg` so that:
 	//   - explicit non-.go and explicit generated files are still formatted;
 	//   - vendor/testdata directories and go.mod `ignore` entries are skipped
 	//     during walks but honored when named directly (so `gofumpt -w vendor`
