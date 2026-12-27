@@ -18,7 +18,6 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"runtime/pprof"
 	"strconv"
@@ -143,26 +142,6 @@ func initParserMode() {
 
 func isGoFilename(name string) bool {
 	return !strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".go")
-}
-
-// NOTE(gofumpt): generated-file detection. gofumpt's added rules are not
-// applied to generated Go files unless they are passed explicitly on the
-// command line; this avoids churning machine-written code that humans don't
-// edit. See processFile below for the `explicit || !isGenerated(file)` gate.
-var rxCodeGenerated = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
-
-func isGenerated(file *ast.File) bool {
-	for _, cg := range file.Comments {
-		if cg.Pos() > file.Package {
-			return false
-		}
-		for _, line := range cg.List {
-			if rxCodeGenerated.MatchString(line.Text) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // A sequencer performs concurrent tasks that may write output, but emits that
@@ -360,7 +339,7 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 	// We always apply the gofumpt formatting rules to explicit files, including stdin.
 	// Otherwise, we don't apply them on generated files.
 	// We also skip walking vendor directories entirely, but that happens elsewhere.
-	if explicit || !isGenerated(file) {
+	if explicit || !ast.IsGenerated(file) {
 		// Like gformat.File, but with the source, which some rules need.
 		filesrc.File(fileSet, file, parsed, gformat.Options{
 			LangVersion: lang,
