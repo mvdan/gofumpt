@@ -1,0 +1,362 @@
+exec gofumpt -w foo.go
+cmp foo.go foo.go.golden
+
+exec gofumpt -d foo.go.golden
+! stdout .
+
+exec gofumpt -extra=balance_calls -w balance.go
+cmp balance.go balance.go.golden
+
+exec gofumpt -extra=balance_calls -d balance.go.golden
+! stdout .
+
+-- foo.go --
+package p
+
+var _ = foo(x, y, bar(
+	"baz",
+),
+	z,
+)
+
+// The outer closing token isn't on a separate line.
+var _ = foo(x, y, bar(
+	"baz",
+),
+	z)
+
+var _ = foo(x, y, map[string]string{
+	"bar": "baz",
+},
+	z)
+
+var _ = foo(x, &T{
+	A: 1,
+},
+	z)
+
+var _ = foo(bar(
+	"baz",
+),
+	z)
+
+// The composite literal rule moves the closing brace first.
+var _ = foo(x, []int{
+	1,
+	2},
+	z)
+
+// Multiple levels.
+var _ = foo(x, bar(y, T{
+	A: 1,
+},
+	"baz",
+),
+	z)
+
+var _ = foo(x, bar(
+	"baz",
+), // comment
+	z)
+
+// Both levels close on the same line.
+var _ = foo(x, y, bar(
+	"baz",
+), z)
+
+var _ = foo{x: y, bar: bar{
+	z: "baz",
+}}
+
+// Each argument continues on the closing line of the previous one.
+var _ = foo(x, T{
+	A: 1,
+}, T{
+	A: 2,
+}, func() {
+	println()
+})
+
+// The next argument continues on the closing line.
+var _ = foo(x, bar(
+	"baz",
+), y,
+	z)
+
+var _ = foo(x, T{
+	A: 1,
+}, T{
+	A: 2,
+},
+	z)
+
+var _ = foo(x, T{
+	A: 1,
+}, func() {
+	println()
+},
+	z)
+
+// The inner closing token isn't on a separate line.
+var _ = foo(x, bar(
+	"baz"),
+	z)
+
+// The argument already starts on its own line.
+var _ = foo(x,
+	bar(
+		"baz",
+	),
+	z)
+
+// The last argument, function literals, and deeper nesting are left alone.
+var _ = foo(x, bar(
+	"baz",
+),
+)
+
+var _ = foo(x, func() {
+	println()
+},
+	z)
+
+var _ = foo(x, "a"+bar(
+	"baz",
+),
+	z)
+
+// Comments are not separated from their argument.
+var _ = foo(x, /* name */ bar(
+	"baz",
+),
+	z)
+
+// Earlier arguments are printed on the opening line.
+var _ = foo(x, !
+	y, bar(
+	"baz",
+),
+	z)
+
+// The nested call is printed on a single line.
+var _ = foo(x, bar(a, b,
+),
+	z)
+
+var _ = foo(x, bar(a, b,
+), bar(
+	"baz",
+),
+	z)
+
+// A function literal after the line break is not affected.
+var _ = foo(x, T{
+	A: 1,
+},
+	func() {
+		println()
+	})
+
+// Closing tokens which share a line are left alone.
+var _ = foo(x, bar(T{
+	A: 1,
+}),
+	z)
+
+var _ = foo(x, []T{{
+	A: 1,
+}},
+	z)
+-- foo.go.golden --
+package p
+
+var _ = foo(x, y,
+	bar(
+		"baz",
+	),
+	z,
+)
+
+// The outer closing token isn't on a separate line.
+var _ = foo(x, y,
+	bar(
+		"baz",
+	),
+	z)
+
+var _ = foo(x, y,
+	map[string]string{
+		"bar": "baz",
+	},
+	z)
+
+var _ = foo(x,
+	&T{
+		A: 1,
+	},
+	z)
+
+var _ = foo(
+	bar(
+		"baz",
+	),
+	z)
+
+// The composite literal rule moves the closing brace first.
+var _ = foo(x,
+	[]int{
+		1,
+		2,
+	},
+	z)
+
+// Multiple levels.
+var _ = foo(x,
+	bar(y,
+		T{
+			A: 1,
+		},
+		"baz",
+	),
+	z)
+
+var _ = foo(x,
+	bar(
+		"baz",
+	), // comment
+	z)
+
+// Both levels close on the same line.
+var _ = foo(x, y, bar(
+	"baz",
+), z)
+
+var _ = foo{x: y, bar: bar{
+	z: "baz",
+}}
+
+// Each argument continues on the closing line of the previous one.
+var _ = foo(x, T{
+	A: 1,
+}, T{
+	A: 2,
+}, func() {
+	println()
+})
+
+// The next argument continues on the closing line.
+var _ = foo(x, bar(
+	"baz",
+), y,
+	z)
+
+var _ = foo(x, T{
+	A: 1,
+}, T{
+	A: 2,
+},
+	z)
+
+var _ = foo(x, T{
+	A: 1,
+}, func() {
+	println()
+},
+	z)
+
+// The inner closing token isn't on a separate line.
+var _ = foo(x, bar(
+	"baz"),
+	z)
+
+// The argument already starts on its own line.
+var _ = foo(x,
+	bar(
+		"baz",
+	),
+	z)
+
+// The last argument, function literals, and deeper nesting are left alone.
+var _ = foo(x, bar(
+	"baz",
+),
+)
+
+var _ = foo(x, func() {
+	println()
+},
+	z)
+
+var _ = foo(x, "a"+bar(
+	"baz",
+),
+	z)
+
+// Comments are not separated from their argument.
+var _ = foo(x /* name */, bar(
+	"baz",
+),
+	z)
+
+// Earlier arguments are printed on the opening line.
+var _ = foo(x, !y,
+	bar(
+		"baz",
+	),
+	z)
+
+// The nested call is printed on a single line.
+var _ = foo(x, bar(a, b),
+	z)
+
+var _ = foo(x, bar(a, b),
+	bar(
+		"baz",
+	),
+	z)
+
+// A function literal after the line break is not affected.
+var _ = foo(x,
+	T{
+		A: 1,
+	},
+	func() {
+		println()
+	})
+
+// Closing tokens which share a line are left alone.
+var _ = foo(x, bar(T{
+	A: 1,
+}),
+	z)
+
+var _ = foo(x, []T{{
+	A: 1,
+}},
+	z)
+-- balance.go --
+package p
+
+var _ = foo(x, bar(
+	"baz"),
+	z)
+
+var _ = foo(bar(
+	"baz",
+),
+	z)
+-- balance.go.golden --
+package p
+
+var _ = foo(x,
+	bar(
+		"baz",
+	),
+	z)
+
+var _ = foo(
+	bar(
+		"baz",
+	),
+	z,
+)

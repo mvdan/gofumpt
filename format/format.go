@@ -1494,10 +1494,12 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			}
 		}
 
-	// In a multi-line call, if the opening parenthesis is at the end of a
-	// line, the closing parenthesis should be at the start of a line.
-	// See https://github.com/mvdan/gofumpt/issues/74.
 	case *ast.CallExpr:
+		f.splitNestedArg(node)
+
+		// In a multi-line call, if the opening parenthesis is at the end of a
+		// line, the closing parenthesis should be at the start of a line.
+		// See https://github.com/mvdan/gofumpt/issues/74.
 		if !f.Extra.BalanceCalls {
 			break
 		}
@@ -1569,6 +1571,56 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			lastEnd = decl.End()
 		}
 	}
+}
+
+// splitNestedArg starts a multi-line call or composite literal argument on its
+// own line if it opens on the call's opening line and the next argument starts
+// on a new line. go/printer indents once per line, so the argument's closing
+// token would otherwise seem to close the call.
+func (f *fumpter) splitNestedArg(call *ast.CallExpr) {
+	args := call.Args
+	if len(args) == 0 || f.Line(call.Lparen) == f.Line(args[len(args)-1].Pos()) {
+		return // most calls start all arguments on the opening line
+	}
+	// Find the first argument which starts on a new line.
+	// End is the character after the node, which may start a new line.
+	next, prevEnd := 0, call.Lparen
+	for next < len(args) && f.Line(prevEnd) == f.Line(args[next].Pos()) {
+		prevEnd = args[next].End() - 1
+		next++
+	}
+	if next == 0 || next == len(args) {
+		return
+	}
+	arg, earlier := args[next-1], args[:next-1]
+	if !f.closesOnOwnLine(arg) || len(f.commentsBetween(call.Lparen, arg.Pos())) > 0 {
+		return
+	}
+	for _, arg := range earlier {
+		// The source may split an argument which is printed on one line.
+		if !f.printsOnOneLine(arg) {
+			return
+		}
+	}
+	f.addNewline(arg.Pos())
+}
+
+// closesOnOwnLine reports whether expr is a call or composite literal, or a
+// pointer to the latter, whose closing token is printed at the start of a line.
+func (f *fumpter) closesOnOwnLine(expr ast.Expr) bool {
+	var opening, closing token.Pos
+	var elems []ast.Expr
+	if comp := isComposite(expr); comp != nil {
+		opening, closing, elems = comp.Lbrace, comp.Rbrace, comp.Elts
+	} else if call, _ := expr.(*ast.CallExpr); call != nil {
+		opening, closing, elems = call.Lparen, call.Rparen, call.Args
+	}
+	if len(elems) == 0 {
+		return false
+	}
+	// go/printer joins the closing token if all elements are on the opening line.
+	lastLine := f.Line(elems[len(elems)-1].End() - 1)
+	return f.Line(opening) < lastLine && lastLine < f.Line(closing)
 }
 
 func (f *fumpter) splitLongLine(c *astutil.Cursor) {

@@ -183,6 +183,32 @@ var matrix = [][]int{
 
 </details>
 
+**Multi-line call arguments should not seem to close the outer call**
+
+A multi-line call or composite literal argument starts on its own line
+when the next argument does. Function literals are left alone.
+
+<details><summary><i>Example</i></summary>
+
+```go
+var _ = foo(x, y, bar(
+	"baz",
+),
+	z,
+)
+```
+
+```go
+var _ = foo(x, y,
+	bar(
+		"baz",
+	),
+	z,
+)
+```
+
+</details>
+
 **Empty field lists should use a single line**
 
 <details><summary><i>Example</i></summary>
