@@ -19,7 +19,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -526,32 +525,25 @@ func (f *fumpter) commentText(comment *ast.Comment) string {
 }
 
 func (f *fumpter) commentsBetween(p1, p2 token.Pos) []*ast.CommentGroup {
+	byPos := func(group *ast.CommentGroup, pos token.Pos) int {
+		return cmp.Compare(group.Pos(), pos)
+	}
 	comments := f.astFile.Comments
-	i1 := sort.Search(len(comments), func(i int) bool {
-		return comments[i].Pos() >= p1
-	})
+	i1, _ := slices.BinarySearchFunc(comments, p1, byPos)
 	comments = comments[i1:]
-	i2 := sort.Search(len(comments), func(i int) bool {
-		return comments[i].Pos() >= p2
-	})
-	comments = comments[:i2]
-	return comments
+	i2, _ := slices.BinarySearchFunc(comments, p2, byPos)
+	return comments[:i2]
 }
 
 // inlineComment returns the first comment after pos on its line,
 // as long as it comes before limit, if valid.
 func (f *fumpter) inlineComment(pos, limit token.Pos) *ast.Comment {
-	comments := f.astFile.Comments
-	i := sort.Search(len(comments), func(i int) bool {
-		return comments[i].Pos() >= pos
-	})
-	if i >= len(comments) {
-		return nil
+	end := f.lineEnd(f.Line(pos)) + 1 // include a comment starting at the line's last byte
+	if limit.IsValid() {
+		end = min(end, limit)
 	}
-	// Comments in a group are ordered, so only the first can qualify.
-	comment := comments[i].List[0]
-	if f.Line(comment.Pos()) == f.Line(pos) && (!limit.IsValid() || comment.Pos() < limit) {
-		return comment
+	if groups := f.commentsBetween(pos, end); len(groups) > 0 {
+		return groups[0].List[0]
 	}
 	return nil
 }
