@@ -1,3 +1,5 @@
+# TODO: an empty comment line should not prevent the rest of its group
+# from being spaced, like the "foo" and "bar" group in directive-space.go.
 exec gofumpt -w foo.go
 cmp foo.go foo.go.golden
 
@@ -339,6 +341,14 @@ func f() {
 	//foo
 	//  
 	//bar
+
+	//foo
+	//
+	//bar
+
+	//x := 1
+	//
+	//g(x)
 }
 -- directive-space.go.golden --
 package p
@@ -355,4 +365,12 @@ func f() {
 	// foo
 	//
 	// bar
+
+	//foo
+	//
+	//bar
+
+	//x := 1
+	//
+	//g(x)
 }
