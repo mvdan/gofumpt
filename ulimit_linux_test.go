@@ -10,10 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"testing"
 
 	"github.com/go-quicktest/qt"
-	"golang.org/x/sys/unix"
 )
 
 func init() {
@@ -23,8 +23,8 @@ func init() {
 		if err != nil {
 			panic(err)
 		}
-		rlimit := unix.Rlimit{Cur: n, Max: n}
-		if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &rlimit); err != nil {
+		rlimit := syscall.Rlimit{Cur: n, Max: n}
+		if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &rlimit); err != nil {
 			panic(err)
 		}
 		main()
