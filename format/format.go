@@ -194,15 +194,11 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 		opts.Extra.Set("true")
 	}
 
-	if opts.LangVersion == "" {
-		opts.LangVersion = "go1"
-	} else {
-		lang := goversion.Lang(opts.LangVersion)
-		if lang == "" {
-			panic(fmt.Sprintf("invalid Go version: %q", opts.LangVersion))
-		}
-		opts.LangVersion = lang
+	lang := goversion.Lang(cmp.Or(opts.LangVersion, "go1"))
+	if lang == "" {
+		panic(fmt.Sprintf("invalid Go version: %q", opts.LangVersion))
 	}
+	opts.LangVersion = lang
 	f := &fumpter{
 		file:    fset.File(file.Pos()),
 		fset:    fset,
@@ -857,7 +853,7 @@ func (f *fumpter) printLength(node ast.Node, next token.Pos) int {
 
 func (f *fumpter) lineEnd(line int) token.Pos {
 	if line == f.file.LineCount() {
-		return token.Pos(f.file.Base() + f.file.Size())
+		return f.file.End()
 	}
 	return f.file.LineStart(line+1) - 1
 }
@@ -1423,12 +1419,8 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 		if !newlineBetweenElems {
 			break
 		}
-		for i1, elem1 := range node.Elts {
-			i2 := i1 + 1
-			if i2 >= len(node.Elts) {
-				break
-			}
-			elem2 := node.Elts[i2]
+		for i, elem2 := range node.Elts[1:] {
+			elem1 := node.Elts[i]
 			// TODO: do we care about &{}?
 			_, ok1 := elem1.(*ast.CompositeLit)
 			_, ok2 := elem2.(*ast.CompositeLit)
@@ -1446,27 +1438,18 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 		// In a multi-line call, if the opening parenthesis is at the end of a
 		// line, the closing parenthesis should be at the start of a line.
 		// See https://github.com/mvdan/gofumpt/issues/74.
-		if !f.Extra.BalanceCalls {
+		if !f.Extra.BalanceCalls || len(node.Args) == 0 {
 			break
 		}
-		if len(node.Args) == 0 {
+		if f.Line(node.Lparen) == f.Line(node.Args[0].Pos()) {
 			break
 		}
-		openLine := f.Line(node.Lparen)
-		closeLine := f.Line(node.Rparen)
-		if openLine == closeLine {
-			break
-		}
-		firstLine := f.Line(node.Args[0].Pos())
 		lastEnd := node.Args[len(node.Args)-1].End()
 		// An inline comment after the closing parenthesis is not an argument's.
 		if comment := f.inlineComment(lastEnd, node.Rparen); comment != nil {
 			lastEnd = comment.End()
 		}
-		lastLine := f.Line(lastEnd)
-		openAtEOL := openLine != firstLine
-		closeAtBOL := closeLine != lastLine
-		if openAtEOL && !closeAtBOL {
+		if f.Line(lastEnd) == f.Line(node.Rparen) {
 			f.addNewline(node.Rparen)
 		}
 
@@ -1905,17 +1888,13 @@ func (f *fumpter) nonStdPath(path string) bool {
 	// as it changes nothing for the common external module paths.
 	modulePrefix, _, _ := strings.Cut(f.ModulePath, "/")
 
-	periodIndex := strings.IndexByte(path, '.')
-	slashIndex := strings.IndexByte(path, '/')
+	first, _, nested := strings.Cut(path, "/")
 	// Imports with a period in the first path element are third party.
 	// Note that this includes "foo.com" and excludes "foo/bar.com/baz".
-	return (periodIndex > 0 && (slashIndex == -1 || periodIndex < slashIndex)) ||
-
+	return strings.IndexByte(first, '.') > 0 ||
 		// "test" and "example" are reserved as per golang.org/issue/37641.
-		strings.HasPrefix(path, "test/") ||
-		strings.HasPrefix(path, "example/") ||
-
-		hasPathPrefix(path, modulePrefix)
+		(nested && (first == "test" || first == "example")) ||
+		first == modulePrefix
 }
 
 // hasPathPrefix reports whether an import path is prefix or lies within it,
@@ -2200,15 +2179,9 @@ func breaksLine(group *ast.CommentGroup) bool {
 }
 
 func containsAnyDirective(group *ast.CommentGroup) bool {
-	if group == nil {
-		return false
-	}
-	for _, comment := range group.List {
-		if isDirective(comment.Text) {
-			return true
-		}
-	}
-	return false
+	return group != nil && slices.ContainsFunc(group.List, func(c *ast.Comment) bool {
+		return isDirective(c.Text)
+	})
 }
 
 // isDirective reports whether a comment's text is a directive like "//go:embed".
