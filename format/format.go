@@ -1825,15 +1825,17 @@ func identEqual(expr ast.Expr, name string) bool {
 //
 // Note that parentheses do not affect the result.
 func isCgoImport(decl *ast.GenDecl) bool {
-	if decl.Tok != token.IMPORT || len(decl.Specs) != 1 {
-		return false
-	}
-	spec := decl.Specs[0].(*ast.ImportSpec)
-	v, err := strconv.Unquote(spec.Path.Value)
+	return decl.Tok == token.IMPORT && len(decl.Specs) == 1 &&
+		importPath(decl.Specs[0]) == "C"
+}
+
+// importPath returns the unquoted path of an import spec.
+func importPath(spec ast.Spec) string {
+	path, err := strconv.Unquote(spec.(*ast.ImportSpec).Path.Value)
 	if err != nil {
 		panic(err) // should never error
 	}
-	return v == "C"
+	return path
 }
 
 // joinStdImports ensures that all standard library imports are together and at
@@ -1872,12 +1874,8 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 			lastEnd = spec.End()
 		}
 
-		path, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			panic(err) // should never error
-		}
 		switch {
-		case f.nonStdPath(path),
+		case f.nonStdPath(importPath(spec)),
 
 			// To be conservative, if an import has a name
 			// and isn't part of the top group, treat it as non-std.
@@ -2000,10 +1998,7 @@ func (f *fumpter) groupImports(specs []ast.Spec, prevEnd, end token.Pos) bool {
 	for i, spec := range specs {
 		imp := &imps[i]
 		imp.spec = spec.(*ast.ImportSpec)
-		path, err := strconv.Unquote(imp.spec.Path.Value)
-		if err != nil {
-			panic(err) // should never error
-		}
+		path := importPath(spec)
 		imp.local = hasPathPrefix(path, prefix)
 
 		comment, below, above, empty := f.importGap(prevEnd, spec.Pos())
@@ -2241,8 +2236,8 @@ func (f *fumpter) joinKeepsImportComments(start, cont *ast.GenDecl, end token.Po
 	// not want to reimplement here, so they do not count as sorted.
 	prev := ""
 	for _, spec := range slices.Concat(start.Specs, cont.Specs) {
-		path, err := strconv.Unquote(spec.(*ast.ImportSpec).Path.Value)
-		if err != nil || path <= prev {
+		path := importPath(spec)
+		if path <= prev {
 			return false
 		}
 		prev = path
