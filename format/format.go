@@ -1080,6 +1080,10 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 					// this line is a directive
 					continue groupLoop
 				}
+				if body == "" {
+					// an empty line, such as between paragraphs
+					continue
+				}
 				r, _ := utf8.DecodeRuneInString(body)
 				if !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsSpace(r) {
 					// this line could be code like "//{"
@@ -1098,7 +1102,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 			for _, comment := range group.List {
 				body := strings.TrimPrefix(comment.Text, "//")
 				r, _ := utf8.DecodeRuneInString(body)
-				if !unicode.IsSpace(r) {
+				if body != "" && !unicode.IsSpace(r) {
 					f.commentTexts[comment] = "// " + body
 				}
 			}
