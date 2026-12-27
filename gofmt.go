@@ -651,7 +651,8 @@ func loadModule(dir string) *cachedModule {
 			}
 			return loadModule(parent) // try the parent directory
 		}
-		file, err := modfile.Parse(path, data, nil)
+		// Be lax, as the go.mod may be for a newer Go version than we know about.
+		file, err := modfile.ParseLax(path, data, nil)
 		if err != nil {
 			return nil // invalid go.mod file
 		}

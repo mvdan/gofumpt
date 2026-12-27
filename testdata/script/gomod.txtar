@@ -12,10 +12,9 @@ stdout '//gofumpt:diagnose.* -lang=go1.16'
 exec gofumpt missing-module/a.go
 stdout '//gofumpt:diagnose.* -lang=go1.16'
 
-# TODO: a directive from a future Go version should be ignored,
-# rather than causing the entire go.mod to be ignored.
+# A directive from a future Go version is ignored.
 exec gofumpt unknown-directive/a.go
-stdout '//gofumpt:diagnose.* -lang=go1 -modpath=$'
+stdout '//gofumpt:diagnose.* -lang=go1.21 -modpath=a$'
 
 -- toolchain-stable/go.mod --
 module a
