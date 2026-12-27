@@ -1603,15 +1603,10 @@ func (f *fumpter) splitLongLine(c *astutil.Cursor) {
 	lineEnd := f.Position(f.lineEnd(start.Line))
 
 	// firstLength and secondLength are the split line lengths, excluding
-	// indentation.
+	// indentation. firstLength is negative if the node was just moved to
+	// a new line, as it has no indentation yet.
 	firstLength := start.Column - f.blockLevel
-	if firstLength < 0 {
-		panic("negative length")
-	}
 	secondLength := lineEnd.Column - start.Column
-	if secondLength < 0 {
-		panic("negative length")
-	}
 
 	// If the line ends past the long line limit,
 	// and both splits are estimated to take at least minSplitFactor of the limit,
