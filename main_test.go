@@ -4,12 +4,13 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"io"
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -29,27 +30,18 @@ var update = flag.Bool("u", false, "update testscript output files")
 func TestScript(t *testing.T) {
 	t.Parallel()
 
-	var goEnv struct {
-		GOCACHE    string
-		GOMODCACHE string
-		GOMOD      string
-	}
-	out, err := exec.Command("go", "env", "-json").CombinedOutput()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(out, &goEnv); err != nil {
-		t.Fatal(err)
-	}
+	modCache, err := exec.Command("go", "env", "GOMODCACHE").Output()
+	qt.Assert(t, qt.IsNil(err))
+	modDir, err := os.Getwd()
+	qt.Assert(t, qt.IsNil(err))
 
 	p := testscript.Params{
 		Dir:                 filepath.Join("testdata", "script"),
 		UpdateScripts:       *update,
 		RequireExplicitExec: true,
 		Setup: func(env *testscript.Env) error {
-			env.Setenv("GOCACHE", goEnv.GOCACHE)
-			env.Setenv("GOMODCACHE", goEnv.GOMODCACHE)
-			env.Setenv("GOMOD_DIR", filepath.Dir(goEnv.GOMOD))
+			env.Setenv("GOMODCACHE", strings.TrimSpace(string(modCache)))
+			env.Setenv("GOMOD_DIR", modDir)
 			return nil
 		},
 	}
