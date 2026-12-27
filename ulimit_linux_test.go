@@ -81,12 +81,9 @@ func TestWithLowOpenFileLimit(t *testing.T) {
 		cmd := exec.Command(testBinary, append([]string{"-l"}, paths...)...)
 		// 256 is a relatively common low limit, e.g. on Mac.
 		cmd.Env = append(os.Environ(), "TEST_WITH_FILE_LIMIT=256")
+		cmd.Stderr = t.Output()
 		out, err := cmd.Output()
-		var stderr []byte
-		if err, _ := err.(*exec.ExitError); err != nil {
-			stderr = err.Stderr
-		}
-		qt.Assert(t, qt.IsNil(err), qt.Commentf("stderr:\n%s", stderr))
+		qt.Assert(t, qt.IsNil(err))
 		qt.Assert(t, qt.Equals(bytes.Count(out, []byte("\n")), len(allGoFiles)))
 	}
 	runGofmt(tempDir)
