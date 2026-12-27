@@ -2,10 +2,10 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// TODO(gri): This file and the file src/go/format/internal.go are
-// the same (but for this comment and the package name). Do not modify
-// one without the other. Determine if we can factor out functionality
-// in a public API. See also #11844 for context.
+// NOTE(gofumpt): only parse is kept from upstream, as ours also returns the
+// source and follows -e. Port any upstream changes to it by hand;
+// internal/govendor/go/format/internal.go has the original.
+// That package's format is used directly.
 
 package main
 
@@ -15,11 +15,6 @@ import (
 	"go/parser"
 	"go/token"
 	"strings"
-
-	// NOTE(gofumpt): use a vendored copy of go/printer (and go/doc/comment)
-	// frozen at a specific Go version. This way installing a given gofumpt
-	// release produces the same output regardless of the user's Go toolchain.
-	"mvdan.cc/gofumpt/internal/govendor/go/printer"
 )
 
 // parse parses src, which was read from the named file,
@@ -97,91 +92,4 @@ func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool) (
 
 	// Succeeded, or out of options.
 	return file, parsed, sourceAdj, indentAdj, err
-}
-
-// format formats the given package file originally obtained from src
-// and adjusts the result based on the original source via sourceAdj
-// and indentAdj.
-func format(
-	fset *token.FileSet,
-	file *ast.File,
-	sourceAdj func(src []byte, indent int) []byte,
-	indentAdj int,
-	src []byte,
-	cfg printer.Config,
-) ([]byte, error) {
-	if sourceAdj == nil {
-		// Complete source file.
-		var buf bytes.Buffer
-		err := cfg.Fprint(&buf, fset, file)
-		if err != nil {
-			return nil, err
-		}
-		return buf.Bytes(), nil
-	}
-
-	// Partial source file.
-	// Determine and prepend leading space.
-	i, j := 0, 0
-	for j < len(src) && isSpace(src[j]) {
-		if src[j] == '\n' {
-			i = j + 1 // byte offset of last line in leading space
-		}
-		j++
-	}
-	var res []byte
-	res = append(res, src[:i]...)
-
-	// Determine and prepend indentation of first code line.
-	// Spaces are ignored unless there are no tabs,
-	// in which case spaces count as one tab.
-	indent := 0
-	hasSpace := false
-	for _, b := range src[i:j] {
-		switch b {
-		case ' ':
-			hasSpace = true
-		case '\t':
-			indent++
-		}
-	}
-	if indent == 0 && hasSpace {
-		indent = 1
-	}
-	for range indent {
-		res = append(res, '\t')
-	}
-
-	// Format the source.
-	// Write it without any leading and trailing space.
-	cfg.Indent = indent + indentAdj
-	var buf bytes.Buffer
-	err := cfg.Fprint(&buf, fset, file)
-	if err != nil {
-		return nil, err
-	}
-	out := sourceAdj(buf.Bytes(), cfg.Indent)
-
-	// If the adjusted output is empty, the source
-	// was empty but (possibly) for white space.
-	// The result is the incoming source.
-	if len(out) == 0 {
-		return src, nil
-	}
-
-	// Otherwise, append output to leading space.
-	res = append(res, out...)
-
-	// Determine and append trailing space.
-	i = len(src)
-	for i > 0 && isSpace(src[i-1]) {
-		i--
-	}
-	return append(res, src[i:]...), nil
-}
-
-// isSpace reports whether the byte is a space character.
-// isSpace defines a space as being among the following bytes: ' ', '\t', '\n' and '\r'.
-func isSpace(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }

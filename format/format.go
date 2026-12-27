@@ -168,11 +168,7 @@ func Source(src []byte, opts Options) ([]byte, error) {
 	fileWithSource(fset, file, src, opts)
 
 	// Not format.Node, which would print and parse again to sort grouped imports.
-	var buf bytes.Buffer
-	if err := format.Config.Fprint(&buf, fset, file); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return format.Format(fset, file, nil, 0, src)
 }
 
 // File modifies a file and fset in place to follow gofumpt's format. The

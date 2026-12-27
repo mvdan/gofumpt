@@ -206,11 +206,7 @@ func fuzzGofmt(src []byte) ([]byte, error) {
 	}
 	ast.SortImports(fset, file)
 	simplify(file)
-	var buf bytes.Buffer
-	if err := format.Config.Fprint(&buf, fset, file); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return format.Format(fset, file, nil, 0, src)
 }
 
 // fuzzTokens returns the sorted comment words in src, plus its identifiers

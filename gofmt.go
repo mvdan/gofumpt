@@ -32,13 +32,13 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	// NOTE(gofumpt): the format package exposes gofumpt's added rules and
-	// simplification as a public Go API. diff and go/printer are vendored
+	// simplification as a public Go API. diff and go/format are vendored
 	// copies frozen at a specific Go version, so gofumpt's output is
 	// reproducible regardless of the user's Go toolchain.
 	gformat "mvdan.cc/gofumpt/format"
 	"mvdan.cc/gofumpt/internal/filesrc"
 	"mvdan.cc/gofumpt/internal/govendor/diff"
-	"mvdan.cc/gofumpt/internal/govendor/go/printer"
+	"mvdan.cc/gofumpt/internal/govendor/go/format"
 	gversion "mvdan.cc/gofumpt/internal/version"
 )
 
@@ -87,18 +87,6 @@ func init() { flag.Var(&extraRules, "extra", "") }
 // NOTE(gofumpt): set via -ldflags=main.version=... at release time so that
 // `gofumpt -version` reports a meaningful string for prebuilt binaries.
 var version = ""
-
-// Keep these in sync with go/format/format.go.
-const (
-	tabWidth    = 8
-	printerMode = printer.UseSpaces | printer.TabIndent | printerNormalizeNumbers
-
-	// printerNormalizeNumbers means to canonicalize number literal prefixes
-	// and exponents while printing. See https://golang.org/doc/go1.13#gofmt.
-	//
-	// This value is defined in go/printer specifically for go/format and cmd/gofmt.
-	printerNormalizeNumbers = 1 << 30
-)
 
 // fdSem guards the number of concurrently-open file descriptors.
 //
@@ -334,7 +322,7 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 
 	ast.SortImports(fileSet, file)
 
-	// NOTE(gofumpt): from here until the call to format() below is the
+	// NOTE(gofumpt): from here until the call to format.Format below is the
 	// gofumpt-specific work upstream gofmt does not do: resolve -lang,
 	// -modpath, and -local defaults from the file's containing go.mod, then run
 	// gformat.File to apply the added rules (and simplification, which
@@ -382,7 +370,7 @@ func processFile(filename string, info fs.FileInfo, in io.Reader, r *reporter, e
 		})
 	}
 
-	res, err := format(fileSet, file, sourceAdj, indentAdj, src, printer.Config{Mode: printerMode, Tabwidth: tabWidth})
+	res, err := format.Format(fileSet, file, sourceAdj, indentAdj, src)
 	if err != nil {
 		return err
 	}
