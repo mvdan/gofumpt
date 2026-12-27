@@ -118,6 +118,12 @@ comment */ var afterBlockComment = 'd'
 
 const (groupBlockComment = 'f') /* trailing
 comment */ const afterGroupBlockComment = 'g'
+
+var beforeMixedDoc = 's'
+/* multi-line
+comment */
+// line comment
+var afterMixedDoc = 'd'
 -- foo.go.golden --
 package p
 
@@ -251,6 +257,14 @@ const (
 	groupBlockComment = 'f'
 ) /* trailing
 comment */const afterGroupBlockComment = 'g'
+
+var (
+	beforeMixedDoc = 's'
+	/* multi-line
+	   comment */
+	// line comment
+	afterMixedDoc = 'd'
+)
 -- keyword-comment.go --
 package p
 

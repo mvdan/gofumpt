@@ -979,7 +979,6 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 			lastEnd := start.Specs[len(start.Specs)-1].End()
 			merged := false
 			endsInComment := false
-		contLoop:
 			for i++; i < len(node.Decls); {
 				cont, ok := node.Decls[i].(*ast.GenDecl)
 				if !ok || cont.Tok != start.Tok || cont.Lparen != token.NoPos || isCgoImport(cont) {
@@ -1008,18 +1007,9 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				}
 				// Are there things between these two declarations? e.g. empty lines, comments, directives
 				// If so, break the chain on empty lines and directives, continue below for comments.
-				if f.Line(lastEnd) < f.Line(cont.Pos())-1 {
-					// break on empty line
-					if cont.Doc == nil {
-						break
-					}
-					// break on directive
-					for i, comment := range cont.Doc.List {
-						if f.Line(comment.Slash) != f.Line(lastEnd)+1+i || isDirective(comment.Text) {
-							break contLoop
-						}
-					}
-					// continue below for comments
+				if f.Line(cont.Pos()) > f.Line(lastEnd)+1 &&
+					(cont.Doc == nil || f.Line(cont.Doc.Pos()) != f.Line(lastEnd)+1 || containsAnyDirective(cont.Doc)) {
+					break
 				}
 				// go/printer would continue the group on the last line
 				// of an inline comment spanning lines.
