@@ -1894,7 +1894,7 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 		// position, to avoid breaking comments.
 		if !firstGroup || len(other) > 0 {
 			movedFrom = append(movedFrom, spec.Pos())
-			setPos(reflect.ValueOf(spec), d.Pos())
+			moveImport(spec, d.Pos(), d.Pos())
 		} else {
 			stdEnd = spec.End()
 		}
@@ -1934,6 +1934,16 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 	if moved {
 		ast.SortImports(f.fset, f.astFile)
 	}
+}
+
+// moveImport sets the positions of an import spec, but not of its comments.
+func moveImport(spec *ast.ImportSpec, start, end token.Pos) {
+	if spec.Name != nil {
+		spec.Name.NamePos = start
+	}
+	spec.Path.ValuePos = start
+	spec.Path.ValueEnd = end
+	spec.EndPos = end
 }
 
 // nonStdPath reports whether an import path cannot be part of std.
@@ -2125,11 +2135,7 @@ func (f *fumpter) groupImportRun(specs []ast.Spec, imps []groupedImport) bool {
 		}
 		changed = true
 		specs[i] = imp.spec
-		if imp.spec.Name != nil {
-			imp.spec.Name.NamePos = slots[i].start
-		}
-		imp.spec.Path.ValuePos = slots[i].start
-		imp.spec.EndPos = slots[i].end
+		moveImport(imp.spec, slots[i].start, slots[i].end)
 		for _, group := range imp.comments {
 			for _, c := range group.List {
 				c.Slash = slots[i].end
@@ -2201,26 +2207,6 @@ func (f *fumpter) shouldMergeAdjacentFields(f1, f2 *ast.Field) bool {
 		return false
 	}
 	return bytes.Equal(b1.Bytes(), b2.Bytes())
-}
-
-var posType = reflect.TypeFor[token.Pos]()
-
-// setPos recursively sets all position fields in the node v to pos.
-func setPos(v reflect.Value, pos token.Pos) {
-	if v.Kind() == reflect.Pointer {
-		v = v.Elem()
-	}
-	if !v.IsValid() {
-		return
-	}
-	if v.Type() == posType {
-		v.Set(reflect.ValueOf(pos))
-	}
-	if v.Kind() == reflect.Struct {
-		for i := range v.NumField() {
-			setPos(v.Field(i), pos)
-		}
-	}
 }
 
 // joinKeepsImportComments reports whether joining the import declaration cont,
