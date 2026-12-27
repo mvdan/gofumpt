@@ -165,14 +165,13 @@ func fuzzUnsupported(src []byte) string {
 			return "multi-line block comment in a lone top-level declaration"
 		}
 	}
-	reason := ""
 	imports := make(map[string]bool)
-	ast.Inspect(file, func(node ast.Node) bool {
+	for node := range ast.Preorder(file) {
 		switch node := node.(type) {
 		case *ast.EmptyStmt:
 			// go/printer skips them, but the rules see them.
 			if !node.Implicit {
-				reason = "explicit empty statement"
+				return "explicit empty statement"
 			}
 		case *ast.GenDecl:
 			// ast.SortImports removes lines when sorting and deduplicating,
@@ -183,18 +182,17 @@ func fuzzUnsupported(src []byte) string {
 					continue
 				}
 				if node.Lparen.IsValid() && fset.Position(spec.Pos()).Column == 1 {
-					reason = "unindented import in a group"
+					return "unindented import in a group"
 				}
-				if key := spec.Name.String() + " " + spec.Path.Value; imports[key] {
-					reason = "duplicate import"
-				} else {
-					imports[key] = true
+				key := spec.Name.String() + " " + spec.Path.Value
+				if imports[key] {
+					return "duplicate import"
 				}
+				imports[key] = true
 			}
 		}
-		return reason == ""
-	})
-	return reason
+	}
+	return ""
 }
 
 // fuzzGofmt formats src like gofmt -s.

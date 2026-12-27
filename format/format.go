@@ -557,7 +557,7 @@ func (f *fumpter) splitTrailingCommas() {
 			splitTrailingComma(f, list.Opening, list.Closing, list.List)
 		}
 	}
-	ast.Inspect(f.astFile, func(node ast.Node) bool {
+	for node := range ast.Preorder(f.astFile) {
 		switch node := node.(type) {
 		case *ast.CallExpr:
 			splitTrailingComma(f, node.Lparen, node.Rparen, node.Args)
@@ -576,8 +576,7 @@ func (f *fumpter) splitTrailingCommas() {
 		case *ast.IndexListExpr:
 			splitTrailingComma(f, node.Lbrack, node.Rbrack, node.Indices)
 		}
-		return true
-	})
+	}
 }
 
 // hasTrailingComma reports whether src may have a comma followed by a closing
@@ -741,7 +740,7 @@ func (f *fumpter) matchBraceLines(node ast.Node) {
 			f.removeLines(f.Line(opening), f.Line(closing))
 		}
 	}
-	ast.Inspect(node, func(node ast.Node) bool {
+	for node := range ast.Preorder(node) {
 		switch node := node.(type) {
 		case *ast.StructType:
 			types = append(types, typeFields{node, node.Fields})
@@ -754,8 +753,7 @@ func (f *fumpter) matchBraceLines(node ast.Node) {
 		case *ast.CallExpr:
 			joinEmpty(len(node.Args), node.Lparen, node.Rparen)
 		}
-		return true
-	})
+	}
 	// Done once empty pairs are joined, which can put a type on one line.
 	for _, t := range types {
 		if f.Line(t.fields.Opening) == f.Line(t.fields.Closing) && !f.printsOnOneLine(t.typ) {
