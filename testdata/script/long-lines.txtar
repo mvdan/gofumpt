@@ -10,9 +10,16 @@ cmp foo.go foo.go.golden
 exec gofumpt -w last.go
 cmp last.go last.go.golden
 
+# TODO: an argument moved to its own line starts at the first column until it is
+# printed, which should not cause a panic when it is nested in many blocks.
+! exec gofumpt -w nested.go
+stderr 'negative length'
+
 exec gofumpt -d foo.go.golden
 ! stdout .
 exec gofumpt -d last.go.golden
+! stdout .
+exec gofumpt -d nested.go.golden
 ! stdout .
 
 -- foo.go --
@@ -169,3 +176,50 @@ package p
 
 var x = foo(argumentNumberOne, argumentNumberTwo, argumentNumberThree, argumentNumberFour,
 	otherArgument) // a trailing comment which is long
+-- nested.go --
+package p
+
+func _() {
+	{
+		{
+			{
+				{
+					{
+						{
+							{
+								{
+									foo(x, y,)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+-- nested.go.golden --
+package p
+
+func _() {
+	{
+		{
+			{
+				{
+					{
+						{
+							{
+								{
+									foo(
+										x,
+										y,
+									)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
