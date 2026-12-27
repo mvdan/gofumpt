@@ -1238,54 +1238,39 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		}
 		if sign != nil {
 			endLine := f.Line(sign.End())
+			handleMultiLine := func(fl *ast.FieldList) {
+				// Refuse to insert a newline before the closing token
+				// if the list is empty or all in one line.
+				if len(fl.List) == 0 {
+					return
+				}
+				closingLine := f.Line(fl.Closing)
+				if f.Line(fl.Opening) == closingLine {
+					return
+				}
 
-			if f.Line(sign.Pos()) != endLine {
-				handleMultiLine := func(fl *ast.FieldList) {
-					// Refuse to insert a newline before the closing token
-					// if the list is empty or all in one line.
-					if len(fl.List) == 0 {
+				lastEnd := fl.List[len(fl.List)-1].End()
+				if comments := f.commentsBetween(lastEnd, fl.Closing); len(comments) > 0 {
+					lastGroup := comments[len(comments)-1]
+					if strings.Contains(lastGroup.List[len(lastGroup.List)-1].Text, "\n") {
+						// go/printer reformats a multi-line block comment at column 1
+						// as a doc comment if the closing token starts the next line.
 						return
 					}
-					fieldOpeningLine := f.Line(fl.Opening)
-					fieldClosingLine := f.Line(fl.Closing)
-					if fieldOpeningLine == fieldClosingLine {
-						return
-					}
-
-					lastFieldEnd := fl.List[len(fl.List)-1].End()
-					lastFieldLine := f.Line(lastFieldEnd)
-					isLastFieldOnFieldClosingLine := lastFieldLine == fieldClosingLine
-					isLastFieldOnSigClosingLine := lastFieldLine == endLine
-
-					var isLastCommentGrpOnFieldClosingLine, isLastCommentGrpOnSigClosingLine bool
-					if comments := f.commentsBetween(lastFieldEnd, fl.Closing); len(comments) > 0 {
-						lastCommentGrp := comments[len(comments)-1]
-						if strings.Contains(lastCommentGrp.List[len(lastCommentGrp.List)-1].Text, "\n") {
-							// go/printer reformats a multi-line block comment at column 1
-							// as a doc comment if the closing token starts the next line.
-							return
-						}
-						lastCommentGrpLine := f.Line(lastCommentGrp.End())
-
-						isLastCommentGrpOnFieldClosingLine = lastCommentGrpLine == fieldClosingLine
-						isLastCommentGrpOnSigClosingLine = lastCommentGrpLine == endLine
-					}
-
-					// is there a comment grp/last field, field closing and sig closing on the same line?
-					if (isLastFieldOnFieldClosingLine && isLastFieldOnSigClosingLine) ||
-						(isLastCommentGrpOnFieldClosingLine && isLastCommentGrpOnSigClosingLine) {
-						fl.Closing += 1
-						f.addNewline(fl.Closing)
-					}
+					lastEnd = lastGroup.End()
 				}
-				handleMultiLine(sign.Params)
-				if sign.Results != nil && len(sign.Results.List) > 0 {
-					lastResultLine := f.Line(sign.Results.List[len(sign.Results.List)-1].End())
-					isLastResultOnParamClosingLine := lastResultLine == f.Line(sign.Params.Closing)
-					if !isLastResultOnParamClosingLine {
-						handleMultiLine(sign.Results)
-					}
+
+				// Do the last field or comment, the field closing,
+				// and the signature closing share a line?
+				if f.Line(lastEnd) == closingLine && closingLine == endLine {
+					fl.Closing += 1
+					f.addNewline(fl.Closing)
 				}
+			}
+			handleMultiLine(sign.Params)
+			if res := sign.Results; res != nil && len(res.List) > 0 &&
+				f.Line(res.List[len(res.List)-1].End()) != f.Line(sign.Params.Closing) {
+				handleMultiLine(res)
 			}
 		}
 
