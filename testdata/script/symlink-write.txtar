@@ -1,11 +1,12 @@
-# TODO: rewriting a file via a symlink should truncate the target file,
-# rather than leaving some of its old contents at the end.
+# Rewriting a file via a symlink truncates the target file as needed.
 
 [!symlink] skip 'needs symlinks'
 
 symlink link.go -> foo.go
 exec gofumpt -w link.go
 cmp foo.go foo.go.golden
+exec gofumpt -d link.go
+! stdout .
 
 -- foo.go --
 package p
@@ -17,4 +18,3 @@ var foo = 1
 package p
 
 var foo = 1
-1
