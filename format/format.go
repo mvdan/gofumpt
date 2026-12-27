@@ -763,33 +763,24 @@ func (f *fumpter) matchBraceLines(node ast.Node) {
 		fields *ast.FieldList
 	}
 	var types []typeFields
+	joinEmpty := func(elems int, opening, closing token.Pos) {
+		// A comment in between keeps the lines apart.
+		if elems == 0 && len(f.commentsBetween(opening, closing)) == 0 {
+			f.removeLines(f.Line(opening), f.Line(closing))
+		}
+	}
 	ast.Inspect(node, func(node ast.Node) bool {
-		var opening, closing token.Pos
 		switch node := node.(type) {
 		case *ast.StructType:
 			types = append(types, typeFields{node, node.Fields})
 		case *ast.InterfaceType:
 			types = append(types, typeFields{node, node.Methods})
 		case *ast.FieldList:
-			if len(node.List) == 0 {
-				opening, closing = node.Pos(), node.End()
-			}
+			joinEmpty(len(node.List), node.Opening, node.Closing)
 		case *ast.CompositeLit:
-			if len(node.Elts) == 0 {
-				opening, closing = node.Lbrace, node.Rbrace
-			}
+			joinEmpty(len(node.Elts), node.Lbrace, node.Rbrace)
 		case *ast.CallExpr:
-			if len(node.Args) == 0 {
-				opening, closing = node.Lparen, node.Rparen
-			}
-		}
-		if !opening.IsValid() {
-			return true // not an empty pair of braces
-		}
-		openLine, closeLine := f.Line(opening), f.Line(closing)
-		// A comment in between keeps the lines apart.
-		if openLine != closeLine && len(f.commentsBetween(opening, closing)) == 0 {
-			f.removeLines(openLine, closeLine)
+			joinEmpty(len(node.Args), node.Lparen, node.Rparen)
 		}
 		return true
 	})
