@@ -18,6 +18,12 @@ exec gofumpt -l $WORK//vendor ./testdata/./ $WORK/module/ignore//dir/.
 cmpenv stdout explicit-dirs-unclean.stdout
 ! stderr .
 
+# TODO: a trailing slash should follow a symlink to a directory, like in gofmt.
+[symlink] symlink link -> vendor
+[symlink] ! exec gofumpt -l link/
+[symlink] ! stdout .
+[symlink] stderr 'link'
+
 # unreadable directories listed in `ignore` are skipped during walks
 # rather than producing a permission denied error (issue #351).
 [windows] skip
@@ -52,6 +58,9 @@ testdata${/}bar${/}bar.go
 testdata${/}foo${/}foo.go
 ${WORK}${/}module${/}ignore${/}dir${/}ignore.go
 ${WORK}${/}module${/}ignore${/}dir${/}subdir${/}ignore.go
+-- explicit-symlink.stdout --
+link${/}bar${/}bar.go
+link${/}foo${/}foo.go
 -- module/go.mod --
 module test
 
