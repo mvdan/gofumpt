@@ -6,13 +6,11 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
+	"go/build"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -58,9 +56,7 @@ func main() {
 	catch(os.RemoveAll(vendorDir))
 
 	catch(os.MkdirAll(vendorDir, 0o777))
-	out, err := exec.Command("go", "env", "GOVERSION").Output()
-	catch(err)
-	catch(os.WriteFile(filepath.Join(vendorDir, "version.txt"), out, 0o666))
+	catch(os.WriteFile(filepath.Join(vendorDir, "version.txt"), []byte(runtime.Version()+"\n"), 0o666))
 
 	oldnew := []string{
 		"//go:generate", "//disabled go:generate",
@@ -70,26 +66,12 @@ func main() {
 	}
 	replacer := strings.NewReplacer(oldnew...)
 
-	listArgs := append([]string{"list", "-json"}, toVendor...)
-	out, err = exec.Command("go", listArgs...).Output()
-	catch(err)
-
-	type Package struct {
-		Dir        string
-		ImportPath string
-		GoFiles    []string
-	}
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for {
-		var pkg Package
-		err := dec.Decode(&pkg)
-		if err == io.EOF {
-			break
-		}
+	for _, pkgPath := range toVendor {
+		pkg, err := build.Import(pkgPath, "", 0)
 		catch(err)
 
 		// Otherwise we can't import it.
-		dstPkg := strings.TrimPrefix(pkg.ImportPath, "internal/")
+		dstPkg := strings.TrimPrefix(pkgPath, "internal/")
 
 		dstDir := filepath.Join(vendorDir, filepath.FromSlash(dstPkg))
 		catch(os.MkdirAll(dstDir, 0o777))
