@@ -336,12 +336,10 @@ func (f *fumpter) docTokens(docs map[*ast.CommentGroup]**ast.CommentGroup) map[t
 		}
 	}
 	var keywords []*ast.GenDecl
-	ast.Inspect(f.astFile, func(node ast.Node) bool {
-		if node != nil {
-			// An identifier is the last node visited at its position.
-			_, ident := node.(*ast.Ident)
-			tokens[node.Pos()] = !ident
-		}
+	for node := range ast.Preorder(f.astFile) {
+		// An identifier is the last node visited at its position.
+		_, ident := node.(*ast.Ident)
+		tokens[node.Pos()] = !ident
 		switch node := node.(type) {
 		case *ast.File:
 			addDoc(&node.Doc)
@@ -353,29 +351,15 @@ func (f *fumpter) docTokens(docs map[*ast.CommentGroup]**ast.CommentGroup) map[t
 			addDoc(&node.Doc)
 		case *ast.FieldList:
 			tokens[node.Closing] = true
-		case *ast.BlockStmt:
-			tokens[node.Rbrace] = true
-		case *ast.CompositeLit:
-			tokens[node.Rbrace] = true
 		case *ast.GenDecl:
 			addDoc(&node.Doc)
 			keywords = append(keywords, node)
 			tokens[node.Rparen] = true
-		case *ast.CallExpr:
-			tokens[node.Rparen] = true
-		case *ast.ParenExpr:
-			tokens[node.Rparen] = true
-		case *ast.TypeAssertExpr:
-			tokens[node.Rparen] = true
-		case *ast.IndexExpr:
-			tokens[node.Rbrack] = true
-		case *ast.IndexListExpr:
-			tokens[node.Rbrack] = true
-		case *ast.SliceExpr:
-			tokens[node.Rbrack] = true
+		case *ast.BlockStmt, *ast.CompositeLit, *ast.CallExpr, *ast.ParenExpr, *ast.TypeAssertExpr,
+			*ast.IndexExpr, *ast.IndexListExpr, *ast.SliceExpr:
+			tokens[node.End()-1] = true // nodes which always end with a closing token
 		}
-		return true
-	})
+	}
 	// Set last, as removeParens and joinStdImports may put a keyword
 	// and a spec at the same position.
 	for _, decl := range keywords {
@@ -815,25 +799,23 @@ func (f *fumpter) printsOnOneLine(node ast.Node) bool {
 // or interface whose first element starts on a later line than its opening
 // brace, with no comment in between. go/printer always keeps that line break.
 func (f *fumpter) keepsLineBreak(node ast.Node) bool {
-	found := false
-	ast.Inspect(node, func(node ast.Node) bool {
+	for node := range ast.Preorder(node) {
 		switch node := node.(type) {
 		case *ast.CompositeLit:
-			if len(node.Elts) > 0 {
-				found = f.breaksAfter(node.Lbrace, node.Elts[0].Pos())
+			if len(node.Elts) > 0 && f.breaksAfter(node.Lbrace, node.Elts[0].Pos()) {
+				return true
 			}
 		case *ast.StructType:
-			if list := node.Fields.List; len(list) > 0 {
-				found = f.breaksAfter(node.Fields.Opening, list[0].Pos())
+			if list := node.Fields.List; len(list) > 0 && f.breaksAfter(node.Fields.Opening, list[0].Pos()) {
+				return true
 			}
 		case *ast.InterfaceType:
-			if list := node.Methods.List; len(list) > 0 {
-				found = f.breaksAfter(node.Methods.Opening, list[0].Pos())
+			if list := node.Methods.List; len(list) > 0 && f.breaksAfter(node.Methods.Opening, list[0].Pos()) {
+				return true
 			}
 		}
-		return !found
-	})
-	return found
+	}
+	return false
 }
 
 func (f *fumpter) breaksAfter(open, first token.Pos) bool {
@@ -2209,14 +2191,12 @@ func (f *fumpter) joinKeepsImportComments(start, cont *ast.GenDecl, end token.Po
 
 // containsIota reports whether the declaration mentions the predeclared iota.
 func containsIota(decl *ast.GenDecl) bool {
-	found := false
-	ast.Inspect(decl, func(node ast.Node) bool {
+	for node := range ast.Preorder(decl) {
 		if ident, ok := node.(*ast.Ident); ok && ident.Name == "iota" {
-			found = true
+			return true
 		}
-		return !found
-	})
-	return found
+	}
+	return false
 }
 
 // breaksLine reports whether group holds a line comment or a multi-line
