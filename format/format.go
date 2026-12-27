@@ -1774,8 +1774,6 @@ func (f *fumpter) stmts(list []ast.Stmt) {
 	}
 }
 
-// stmtPrevEnd returns the end of the previous statement in the cursor's
-// statement list, or of the token opening that list.
 // bodySpan returns where a body made of nodes and comments starts and ends,
 // or [token.NoPos] for both if it is empty.
 func bodySpan[N ast.Node](nodes []N, comments []*ast.CommentGroup) (pos, end token.Pos) {
@@ -1791,6 +1789,8 @@ func bodySpan[N ast.Node](nodes []N, comments []*ast.CommentGroup) (pos, end tok
 	return pos, end
 }
 
+// stmtPrevEnd returns the end of the previous statement in the cursor's
+// statement list, or of the token opening that list.
 func stmtPrevEnd(c *astutil.Cursor) token.Pos {
 	var list []ast.Stmt
 	var open token.Pos
