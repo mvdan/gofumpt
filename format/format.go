@@ -635,9 +635,8 @@ func (f *fumpter) addNewline(at token.Pos) {
 // removeLines removes all newlines between two positions, so that they end
 // up on the same line.
 func (f *fumpter) removeLines(fromLine, toLine int) {
-	for fromLine < toLine {
+	for range toLine - fromLine {
 		f.file.MergeLine(fromLine)
-		toLine--
 	}
 }
 
@@ -2064,25 +2063,15 @@ func (f *fumpter) groupImportRun(specs []ast.Spec, imps []groupedImport) bool {
 
 // mergeAdjacentFields returns fields with adjacent fields merged if possible.
 func (f *fumpter) mergeAdjacentFields(fields []*ast.Field) []*ast.Field {
-	// If there are less than two fields then there is nothing to merge.
-	if len(fields) < 2 {
-		return fields
-	}
-
-	// Otherwise, iterate over adjacent pairs of fields, merging if possible,
-	// and mutating fields. Elements of fields may be mutated (if merged with
-	// following fields), discarded (if merged with a preceding field), or left
-	// unchanged.
-	i := 0
-	for j := 1; j < len(fields); j++ {
-		if f.shouldMergeAdjacentFields(fields[i], fields[j]) {
-			fields[i].Names = append(fields[i].Names, fields[j].Names...)
-		} else {
-			i++
-			fields[i] = fields[j]
+	var prev *ast.Field // the last field kept
+	return slices.DeleteFunc(fields, func(field *ast.Field) bool {
+		if prev != nil && f.shouldMergeAdjacentFields(prev, field) {
+			prev.Names = append(prev.Names, field.Names...)
+			return true
 		}
-	}
-	return fields[:i+1]
+		prev = field
+		return false
+	})
 }
 
 func (f *fumpter) shouldMergeAdjacentFields(f1, f2 *ast.Field) bool {
