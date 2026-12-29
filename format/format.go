@@ -153,6 +153,12 @@ func (e *Extra) IsBoolFlag() bool { return true }
 // Source formats src in gofumpt's format, assuming that src holds a valid Go
 // source file.
 func Source(src []byte, opts Options) ([]byte, error) {
+	res, _, err := source(src, opts, false)
+	return res, err
+}
+
+// source is [Source], also returning the changes made if record is set.
+func source(src []byte, opts Options, record bool) ([]byte, []filesrc.Change, error) {
 	fset := token.NewFileSet()
 
 	// Ensure our parsed files never start with base 1,
@@ -161,13 +167,14 @@ func Source(src []byte, opts Options) ([]byte, error) {
 
 	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution|parser.ParseComments)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	fileWithSource(fset, file, src, opts)
+	changes := fileWithSource(fset, file, src, opts, record)
 
 	// Not format.Node, which would print and parse again to sort grouped imports.
-	return format.Format(fset, file, nil, 0, src)
+	res, err := format.Format(fset, file, nil, 0, src)
+	return res, changes, err
 }
 
 // File modifies a file and fset in place to follow gofumpt's format. The
@@ -176,17 +183,21 @@ func Source(src []byte, opts Options) ([]byte, error) {
 // Unlike [Source], File lacks the source, so it does not split lists with a
 // trailing comma.
 func File(fset *token.FileSet, file *ast.File, opts Options) {
-	fileWithSource(fset, file, nil, opts)
+	fileWithSource(fset, file, nil, opts, false)
 }
 
 func init() {
 	filesrc.File = func(fset *token.FileSet, file *ast.File, src []byte, opts any) {
-		fileWithSource(fset, file, src, opts.(Options))
+		fileWithSource(fset, file, src, opts.(Options), false)
+	}
+	filesrc.Source = func(src []byte, opts any) ([]byte, []filesrc.Change, error) {
+		return source(src, opts.(Options), true)
 	}
 }
 
 // fileWithSource is [File] with the file's source, if known.
-func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Options) {
+// It returns the changes made if record is set.
+func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Options, record bool) []filesrc.Change {
 	// Sort imports first, as gofmt does; the rules expect them sorted.
 	ast.SortImports(fset, file)
 
@@ -204,6 +215,7 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 		fset:    fset,
 		astFile: file,
 		src:     src,
+		record:  record,
 		Options: opts,
 
 		minSplitFactor: 0.4,
@@ -217,7 +229,7 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 	f.dropEmptyComments()
 	f.splitBuildConstraints()
 	// After dropping comments, as a declaration group may be left empty.
-	simplify(file)
+	f.simplify()
 
 	var topFuncType *ast.FuncType
 	pre := func(c *astutil.Cursor) bool {
@@ -316,6 +328,74 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 			f.formatDocComment(decl.Doc, decl.Pos())
 		}
 	}
+	return f.changes
+}
+
+// simplify is [simplify], also recording the changes which it makes.
+// They are found by comparing the syntax tree, as simplify.go is inherited
+// from upstream.
+func (f *fumpter) simplify() {
+	if !f.record {
+		simplify(f.astFile)
+		return
+	}
+	type candidate struct {
+		span
+		dropped func() bool
+	}
+	var candidates []candidate
+	add := func(pos, end token.Pos, dropped func() bool) {
+		candidates = append(candidates, candidate{span{pos, end}, dropped})
+	}
+	types := make(map[*ast.CompositeLit]span)
+	for node := range ast.Preorder(f.astFile) {
+		switch node := node.(type) {
+		case *ast.GenDecl:
+			if len(node.Specs) == 0 {
+				add(node.Pos(), node.End(), func() bool { return !slices.Contains(f.astFile.Decls, ast.Decl(node)) })
+			}
+		case *ast.CompositeLit:
+			if typ := node.Type; typ != nil {
+				types[node] = span{typ.Pos(), typ.End()}
+			}
+		case *ast.SliceExpr:
+			if high := node.High; high != nil {
+				add(high.Pos(), high.End(), func() bool { return node.High == nil })
+			}
+		case *ast.RangeStmt:
+			// The key is only dropped along with any value.
+			if last := cmp.Or(node.Value, node.Key); last != nil {
+				add(node.Key.Pos(), last.End(), func() bool { return cmp.Or(node.Value, node.Key) != last })
+			}
+		}
+	}
+	simplify(f.astFile)
+	for _, c := range candidates {
+		if c.dropped() {
+			f.changed(ruleSimplify, c.span)
+		}
+	}
+	// A literal's type is only elided if the literal around it has a type,
+	// so eliding the latter alone would leave the former as it is.
+	// Record each elided type along with any elided right around it.
+	elided := func(node ast.Node) []span {
+		if lit, ok := node.(*ast.CompositeLit); ok && lit.Type == nil {
+			if typ, ok := types[lit]; ok {
+				return []span{typ}
+			}
+		}
+		return nil
+	}
+	ast.PreorderStack(f.astFile, nil, func(node ast.Node, stack []ast.Node) bool {
+		if spans := elided(node); spans != nil {
+			outer := stack[len(stack)-1]
+			if _, ok := outer.(*ast.KeyValueExpr); ok {
+				outer = stack[len(stack)-2]
+			}
+			f.changed(ruleSimplify, append(elided(outer), spans...)...)
+		}
+		return true
+	})
 }
 
 // docTokens returns the positions of the tokens before which go/printer
@@ -386,7 +466,7 @@ func (f *fumpter) dropEmptyComments() {
 			return false
 		}
 		// Like go/printer, only keep the whitespace before the comment.
-		f.removeLines(max(f.Line(group.Pos())-1, 1), f.Line(group.End()))
+		f.removeLines(noRule, max(f.Line(group.Pos())-1, 1), f.Line(group.End()))
 		if doc := docs[group]; doc != nil {
 			*doc = nil
 		}
@@ -463,7 +543,7 @@ func (f *fumpter) formatDocComment(group *ast.CommentGroup, next token.Pos) {
 	}
 	// Like go/printer, place all formatted comments at the first one,
 	// joining their lines so that no empty lines are printed after them.
-	f.removeLines(f.Line(first.Pos()), f.Line(last.Pos()))
+	f.removeLines(noRule, f.Line(first.Pos()), f.Line(last.Pos()))
 	group.List = formatted
 }
 
@@ -507,6 +587,69 @@ type fumpter struct {
 	// is done, as a longer text would move a comment's end onto the next line
 	// while the rules still consult positions.
 	commentTexts map[*ast.Comment]string
+
+	// changes holds the changes made by the rules, if record is set.
+	record  bool
+	changes []filesrc.Change
+}
+
+// A rule is one of the formatting rules, described like its title in the
+// README, to tell a user why a change is made.
+type rule string
+
+const (
+	// noRule is for a change to the lines which go/printer makes as well,
+	// which the rules need to see, and which is not worth reporting.
+	noRule rule = ""
+
+	ruleAssignNewline       rule = "no newline after a simple assignment's operator"
+	ruleBlockEmptyLines     rule = "no empty lines at the start or end of a block"
+	ruleFuncBrace           rule = "functions should separate `) {` where the indentation helps readability"
+	ruleErrCheck            rule = "no empty lines before a simple error check"
+	ruleCompositeNewlines   rule = "composite literals should use newlines consistently"
+	ruleNestedArg           rule = "multi-line call arguments should not seem to close the outer call"
+	ruleEmptyFields         rule = "empty field lists should use a single line"
+	ruleStdImports          rule = "std imports must be in a separate group at the top"
+	ruleShortCase           rule = "short case clauses should take a single line"
+	ruleDeclEmptyLines      rule = "multiline top-level declarations must be separated by empty lines"
+	ruleVarParens           rule = "single var declarations should not be grouped with parentheses"
+	ruleGroupDecls          rule = "contiguous top-level declarations should be grouped together"
+	ruleShortVar            rule = "simple var-declaration statements should use short assignments"
+	ruleSimplify            rule = "code should be simplified, like with `gofmt -s`"
+	ruleOctal               rule = "octal integer literals should use the 0o prefix"
+	ruleCommentSpace        rule = "comments which aren't Go directives should start with a whitespace"
+	ruleCompositeEmptyLines rule = "composite literals should not have leading or trailing empty lines"
+	ruleFieldEmptyLines     rule = "field lists should not have leading or trailing empty lines"
+	ruleParens              rule = "definitely useless parentheses should be removed"
+	ruleTrailingComma       rule = "a trailing comma on the closing line puts each element on its own line"
+	ruleDiagnose            rule = "//gofumpt:diagnose comments show the version and flags in use"
+
+	// The extra rules.
+	ruleGroupParams   rule = "adjacent parameters with the same type should be grouped together"
+	ruleClotheReturns rule = "avoid naked returns for the sake of clarity"
+	ruleBalanceCalls  rule = "multi-line function calls with the opening parenthesis at the end of a line should place the closing parenthesis at the start of a line"
+	ruleGroupImports  rule = "imports must be grouped as std, third party, and local"
+
+	// Experimental, via GOFUMPT_SPLIT_LONG_LINES.
+	ruleLongLines rule = "long lines should be split"
+)
+
+// A span is the source between two positions.
+type span struct{ pos, end token.Pos }
+
+// changed records that a rule changes the source in all of spans as one.
+// A span covers all the code which the change may indent or space again,
+// such as from one of the parentheses which a rule removes to the other.
+// Any other places which cannot change alone must be recorded together.
+func (f *fumpter) changed(r rule, spans ...span) {
+	if !f.record || r == noRule {
+		return
+	}
+	change := filesrc.Change{Rule: string(r), Spans: make([]filesrc.Span, len(spans))}
+	for i, s := range spans {
+		change.Spans[i] = filesrc.Span{Start: f.Offset(s.pos), End: f.Offset(s.end)}
+	}
+	f.changes = append(f.changes, change)
 }
 
 // commentText returns the text a comment will have once formatted.
@@ -608,15 +751,15 @@ func splitTrailingComma[N ast.Node](f *fumpter, opening, closing token.Pos, elem
 	for _, elem := range elems {
 		// Another line break here would leave an empty line.
 		if f.Line(prevEnd) == f.Line(elem.Pos()) {
-			f.addNewline(elem.Pos())
+			f.addNewline(ruleTrailingComma, elem.Pos())
 		}
 		prevEnd = elem.End()
 	}
-	f.addNewline(closing)
+	f.addNewline(ruleTrailingComma, closing)
 }
 
 // addNewline is a hack to let us force a newline at a certain position.
-func (f *fumpter) addNewline(at token.Pos) {
+func (f *fumpter) addNewline(r rule, at token.Pos) {
 	offset := f.Offset(at)
 
 	lines := f.file.Lines()
@@ -630,26 +773,54 @@ func (f *fumpter) addNewline(at token.Pos) {
 	if !f.file.SetLines(lines) {
 		panic(fmt.Sprintf("could not set lines to %v", lines))
 	}
+	f.changed(r, span{at, at})
 }
 
 // removeLines removes all newlines between two positions, so that they end
 // up on the same line.
-func (f *fumpter) removeLines(fromLine, toLine int) {
+func (f *fumpter) removeLines(r rule, fromLine, toLine int) {
+	if f.record && fromLine < toLine {
+		// From the first line start which goes away to the last one.
+		f.changed(r, span{f.file.LineStart(fromLine + 1), f.file.LineStart(toLine)})
+	}
 	for range toLine - fromLine {
 		f.file.MergeLine(fromLine)
 	}
+}
+
+// moveNode joins the code at node onto the line of prev. The indentation of all
+// of its lines may change, even if some of them end up as they were.
+func (f *fumpter) moveNode(r rule, prev token.Pos, node span) {
+	if from, to := f.Line(prev), f.Line(node.pos); from < to {
+		f.removeLines(r, from, to)
+		f.changed(r, node)
+	}
+}
+
+// sameLineEnd returns where the last of elems to start on the line where the
+// one before it ends itself ends. Starting the first of them on a new line may
+// change the indentation of all of those lines.
+func (f *fumpter) sameLineEnd(elems []ast.Expr) token.Pos {
+	end := elems[0].End()
+	for _, elem := range elems[1:] {
+		if f.Line(end) != f.Line(elem.Pos()) {
+			break
+		}
+		end = elem.End()
+	}
+	return end
 }
 
 // removeLinesBetween removes the empty lines between two positions,
 // including those around any comments in between. It merges each empty line
 // into the line above, keeping the columns which go/printer uses to indent
 // block comments.
-func (f *fumpter) removeLinesBetween(from, to token.Pos) {
+func (f *fumpter) removeLinesBetween(r rule, from, to token.Pos) {
 	for _, group := range f.commentsBetween(from, to) {
-		f.removeLines(f.Line(from), f.Line(group.Pos())-1)
+		f.removeLines(r, f.Line(from), f.Line(group.Pos())-1)
 		from = group.End()
 	}
-	f.removeLines(f.Line(from), f.Line(to)-1)
+	f.removeLines(r, f.Line(from), f.Line(to)-1)
 }
 
 // removeParens unwraps a single-spec var group like "var (\n\tx = 1\n)" into a
@@ -662,6 +833,7 @@ func (f *fumpter) removeParens(node *ast.GenDecl, prevEnd token.Pos) {
 	}
 	specPos := node.Specs[0].Pos()
 	specEnd := node.Specs[0].End()
+	decl := span{node.Pos(), node.End()}
 
 	if comments := f.commentsBetween(node.TokPos, specPos); len(comments) > 0 {
 		// The comments now go before the declaration, so group them as the
@@ -687,14 +859,14 @@ func (f *fumpter) removeParens(node *ast.GenDecl, prevEnd token.Pos) {
 		// The keyword and paren go away, so join their line with the first
 		// comment's, starting a line at the keyword if code precedes it.
 		if f.Line(prevEnd) == f.Line(node.TokPos) {
-			f.addNewline(node.TokPos)
+			f.addNewline(ruleVarParens, node.TokPos)
 		}
-		f.removeLines(f.Line(node.TokPos), f.Line(comments[0].Pos()))
+		f.removeLines(ruleVarParens, f.Line(node.TokPos), f.Line(comments[0].Pos()))
 		node.TokPos = specPos
 		i := slices.Index(f.astFile.Comments, comments[0])
 		f.astFile.Comments = slices.Replace(f.astFile.Comments, i, i+len(comments), groups...)
 	} else {
-		f.removeLines(f.Line(node.TokPos), f.Line(specPos))
+		f.removeLines(ruleVarParens, f.Line(node.TokPos), f.Line(specPos))
 	}
 	// An inline comment on the spec's line stays there either way.
 	if comments := f.commentsBetween(specEnd, node.Rparen); len(comments) > 0 &&
@@ -705,16 +877,18 @@ func (f *fumpter) removeParens(node *ast.GenDecl, prevEnd token.Pos) {
 		// declaration's doc.
 		// Only join empty lines, as go/printer counts a block comment's
 		// lines from its text.
-		f.addNewline(node.Rparen)
-		f.removeLinesBetween(specEnd, node.Rparen)
+		f.addNewline(ruleVarParens, node.Rparen)
+		f.removeLinesBetween(ruleVarParens, specEnd, node.Rparen)
 	} else {
-		f.removeLines(f.Line(specEnd), f.Line(node.Rparen))
+		f.removeLines(ruleVarParens, f.Line(specEnd), f.Line(node.Rparen))
 	}
 
 	// Remove the parentheses. go/printer will automatically
 	// get rid of the newlines.
 	node.Lparen = token.NoPos
 	node.Rparen = token.NoPos
+	// The lines in between may stay as they are, such as a spec's second line.
+	f.changed(ruleVarParens, decl)
 }
 
 // matchBraceLines sets the lines of any pair of braces or parentheses within
@@ -733,10 +907,10 @@ func (f *fumpter) matchBraceLines(node ast.Node) {
 		fields *ast.FieldList
 	}
 	var types []typeFields
-	joinEmpty := func(elems int, opening, closing token.Pos) {
+	joinEmpty := func(r rule, elems int, opening, closing token.Pos) {
 		// A comment in between keeps the lines apart.
 		if elems == 0 && len(f.commentsBetween(opening, closing)) == 0 {
-			f.removeLines(f.Line(opening), f.Line(closing))
+			f.removeLines(r, f.Line(opening), f.Line(closing))
 		}
 	}
 	for node := range ast.Preorder(node) {
@@ -746,17 +920,17 @@ func (f *fumpter) matchBraceLines(node ast.Node) {
 		case *ast.InterfaceType:
 			types = append(types, typeFields{node, node.Methods})
 		case *ast.FieldList:
-			joinEmpty(len(node.List), node.Opening, node.Closing)
+			joinEmpty(ruleEmptyFields, len(node.List), node.Opening, node.Closing)
 		case *ast.CompositeLit:
-			joinEmpty(len(node.Elts), node.Lbrace, node.Rbrace)
+			joinEmpty(noRule, len(node.Elts), node.Lbrace, node.Rbrace)
 		case *ast.CallExpr:
-			joinEmpty(len(node.Args), node.Lparen, node.Rparen)
+			joinEmpty(noRule, len(node.Args), node.Lparen, node.Rparen)
 		}
 	}
 	// Done once empty pairs are joined, which can put a type on one line.
 	for _, t := range types {
 		if f.Line(t.fields.Opening) == f.Line(t.fields.Closing) && !f.printsOnOneLine(t.typ) {
-			f.addNewline(t.fields.Closing)
+			f.addNewline(noRule, t.fields.Closing)
 		}
 	}
 }
@@ -953,7 +1127,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				if !decl.Lparen.IsValid() && f.Line(decl.Pos()) != f.Line(decl.End()) &&
 					!slices.ContainsFunc(f.commentsBetween(decl.Pos(), decl.Specs[0].Pos()), breaksLine) &&
 					f.printsOnOneLine(decl.Specs[0]) {
-					f.removeLines(f.Line(decl.Pos()), f.Line(decl.End()))
+					f.removeLines(noRule, f.Line(decl.Pos()), f.Line(decl.End()))
 				}
 			}
 			prevEnd = declEnd
@@ -1032,13 +1206,17 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 			// table, as go/printer prints its text verbatim.
 			// Not done in the loop above, as it compares lines.
 			if endsInComment {
-				f.addNewline(start.Rparen)
+				f.addNewline(ruleGroupDecls, start.Rparen)
 			}
 			// Re-sort imports in the new group so the output is idempotent.
 			// Set Lparen so ast.SortImports doesn't skip the merged decl.
 			if merged && start.Tok == token.IMPORT {
 				start.Lparen = start.TokPos + token.Pos(len("import"))
 				ast.SortImports(f.fset, f.astFile)
+			}
+			if merged {
+				// The lone declarations become the lines of a group.
+				f.changed(ruleGroupDecls, span{start.Pos(), start.Rparen + 1})
 			}
 		}
 		node.Decls = newDecls
@@ -1070,6 +1248,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 					}
 					text = strings.Join(slc, " ")
 					f.commentTexts[comment] = text
+					f.changed(ruleDiagnose, span{comment.Pos(), comment.End()})
 				}
 				body := strings.TrimPrefix(text, "//")
 				if body == text {
@@ -1104,6 +1283,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				r, _ := utf8.DecodeRuneInString(body)
 				if body != "" && !unicode.IsSpace(r) {
 					f.commentTexts[comment] = "// " + body
+					f.changed(ruleCommentSpace, span{comment.Pos(), comment.End()})
 				}
 			}
 		}
@@ -1136,8 +1316,9 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		tokPos := spec.Names[len(spec.Names)-1].End()
 		valuePos := spec.Values[0].Pos()
 		if len(f.commentsBetween(tokPos, valuePos)) == 0 {
-			f.removeLines(f.Line(tokPos), f.Line(valuePos))
+			f.moveNode(ruleShortVar, tokPos, span{valuePos, node.End()})
 		}
+		f.changed(ruleShortVar, span{node.Pos(), valuePos})
 		c.Replace(&ast.AssignStmt{
 			Lhs:    names,
 			TokPos: tokPos,
@@ -1153,7 +1334,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 	case *ast.BlockStmt:
 		comments := f.commentsBetween(node.Lbrace, node.Rbrace)
 		if len(node.List) == 0 && len(comments) == 0 {
-			f.removeLinesBetween(node.Lbrace, node.Rbrace)
+			f.removeLinesBetween(ruleBlockEmptyLines, node.Lbrace, node.Rbrace)
 			break
 		}
 
@@ -1178,7 +1359,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 
 		bodyPos, bodyEnd := bodySpan(node.List, comments)
 		if !keepEnd {
-			f.removeLinesBetween(bodyEnd, node.Rbrace)
+			f.removeLinesBetween(ruleBlockEmptyLines, bodyEnd, node.Rbrace)
 		}
 
 		// go/printer may join a condition's lines, such as in "!\nx".
@@ -1215,7 +1396,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				// and the signature closing share a line?
 				if f.Line(lastEnd) == closingLine && closingLine == endLine {
 					fl.Closing += 1
-					f.addNewline(fl.Closing)
+					f.addNewline(ruleFuncBrace, fl.Closing)
 				}
 			}
 			handleMultiLine(sign.Params)
@@ -1225,7 +1406,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 			}
 		}
 
-		f.removeLinesBetween(node.Lbrace, bodyPos)
+		f.removeLinesBetween(ruleBlockEmptyLines, node.Lbrace, bodyPos)
 
 	case *ast.FieldList:
 		comments := f.commentsBetween(node.Pos(), node.End())
@@ -1235,25 +1416,33 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 			// Remove lines before first comment/field and lines after last
 			// comment/field
 			bodyPos, bodyEnd := bodySpan(node.List, comments)
-			f.removeLinesBetween(node.Pos(), bodyPos)
-			f.removeLinesBetween(bodyEnd, node.End())
+			f.removeLinesBetween(ruleFieldEmptyLines, node.Pos(), bodyPos)
+			f.removeLinesBetween(ruleFieldEmptyLines, bodyEnd, node.End())
 		}
 
 	case *ast.ParenExpr:
 		// Unwrap any chain of redundant inner parens first,
 		// since astutil.Apply does not walk replacement nodes.
+		outer := node.X // the outermost parens removed, if any
 		node.X = ast.Unparen(node.X)
 		if f.canRemoveParens(node) {
 			// Keep the expression starting where the parens did,
 			// which is what other rules like joining assignments saw.
-			f.removeLines(f.Line(node.Lparen), f.Line(node.X.Pos()))
+			f.removeLines(ruleParens, f.Line(node.Lparen), f.Line(node.X.Pos()))
 			c.Replace(node.X)
+			outer = node
+		}
+		if outer, ok := outer.(*ast.ParenExpr); ok {
+			// Removing only one side would not parse, and the spacing around
+			// operators in between depends on the parentheses.
+			f.changed(ruleParens, span{outer.Lparen, outer.Rparen + 1})
 		}
 
 	case *ast.BasicLit:
 		// Octal number literals were introduced in Go 1.13.
 		if node.Kind == token.INT && rxOctalInteger.MatchString(node.Value) &&
 			goversion.Compare(f.LangVersion, "go1.13") >= 0 {
+			f.changed(ruleOctal, span{node.Pos(), node.End()})
 			node.Value = "0o" + node.Value[1:]
 		}
 
@@ -1266,7 +1455,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		// right-hand side at an indentation that gofmt would not produce.
 		if len(node.Rhs) == 1 && len(f.commentsBetween(node.TokPos, node.Rhs[0].Pos())) == 0 {
 			if _, ok := node.Rhs[0].(*ast.BinaryExpr); !ok {
-				f.removeLines(f.Line(node.TokPos), f.Line(node.Rhs[0].Pos()))
+				f.moveNode(ruleAssignNewline, node.TokPos, span{node.Rhs[0].Pos(), node.End()})
 			}
 		}
 
@@ -1297,6 +1486,7 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 				})
 			}
 		}
+		f.changed(ruleClotheReturns, span{node.Pos(), node.End()})
 		node.Results = names
 	}
 }
@@ -1339,7 +1529,7 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			// too long to collapse
 			break
 		}
-		f.removeLines(openLine, closeLine)
+		f.removeLines(ruleShortCase, openLine, closeLine)
 
 	case *ast.FieldList:
 		if !f.Extra.GroupParams {
@@ -1380,7 +1570,7 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 					newlineAroundElems = true
 
 					// remove leading lines if they exist
-					f.removeLinesBetween(node.Lbrace, pos)
+					f.removeLinesBetween(ruleCompositeEmptyLines, node.Lbrace, pos)
 				} else {
 					newlineBetweenElems = true
 				}
@@ -1396,12 +1586,13 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			first := node.Elts[0]
 			if openLine == f.Line(first.Pos()) {
 				// We want the newline right after the brace.
-				f.addNewline(node.Lbrace + 1)
+				f.addNewline(ruleCompositeNewlines, node.Lbrace+1)
+				f.changed(ruleCompositeNewlines, span{node.Lbrace, f.sameLineEnd(node.Elts)})
 			}
 			last := node.Elts[len(node.Elts)-1]
 			if f.Line(node.Rbrace) == f.Line(last.End()) {
 				// We want the newline right before the brace.
-				f.addNewline(node.Rbrace)
+				f.addNewline(ruleCompositeNewlines, node.Rbrace)
 			}
 		}
 
@@ -1410,6 +1601,7 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 		if !newlineBetweenElems {
 			break
 		}
+		var recorded token.Pos // where the elements last recorded as changed end
 		for i, elem2 := range node.Elts[1:] {
 			elem1 := node.Elts[i]
 			// TODO: do we care about &{}?
@@ -1419,7 +1611,11 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 				continue
 			}
 			if f.Line(elem1.End()) == f.Line(elem2.Pos()) {
-				f.addNewline(elem1.End())
+				f.addNewline(ruleCompositeNewlines, elem1.End())
+				if elem2.Pos() > recorded {
+					recorded = f.sameLineEnd(node.Elts[i+1:])
+					f.changed(ruleCompositeNewlines, span{elem1.End(), recorded})
+				}
 			}
 		}
 
@@ -1441,7 +1637,7 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			lastEnd = comment.End()
 		}
 		if f.Line(lastEnd) == f.Line(node.Rparen) {
-			f.addNewline(node.Rparen)
+			f.addNewline(ruleBalanceCalls, node.Rparen)
 		}
 
 	case *ast.File:
@@ -1479,12 +1675,14 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 				sameLine := f.Line(effectiveEnd) == f.Line(pos)
 				// Inside a block comment's "*/" if it ends at pos, as
 				// go/printer counts a comment's lines from its text.
-				f.addNewline(min(effectiveEnd, pos-1))
+				f.addNewline(ruleDeclEmptyLines, min(effectiveEnd, pos-1))
 				if sameLine {
 					// go/printer moves the declaration to a new line,
 					// so add another.
-					f.addNewline(pos)
+					f.addNewline(ruleDeclEmptyLines, pos)
 				}
+				// The empty line may be part of a change to either declaration.
+				f.changed(ruleDeclEmptyLines, span{effectiveEnd, pos + 1})
 			}
 
 			lastMulti = multi
@@ -1522,7 +1720,8 @@ func (f *fumpter) splitNestedArg(call *ast.CallExpr) {
 			return
 		}
 	}
-	f.addNewline(arg.Pos())
+	f.addNewline(ruleNestedArg, arg.Pos())
+	f.changed(ruleNestedArg, span{arg.Pos(), arg.End()})
 }
 
 // closesOnOwnLine reports whether expr is a call or composite literal, or a
@@ -1615,7 +1814,7 @@ func (f *fumpter) splitLongLine(c *astutil.Cursor) {
 	minSplitLength := int(f.minSplitFactor * longLineLimit)
 	if endCol > longLineLimit &&
 		firstLength >= minSplitLength && secondLength >= minSplitLength {
-		f.addNewline(newlinePos)
+		f.addNewline(ruleLongLines, newlinePos)
 	}
 }
 
@@ -1690,7 +1889,14 @@ func (f *fumpter) stmts(list []ast.Stmt) {
 			!identEqual(be.Y, "nil") {
 			continue // not "err != nil"
 		}
-		f.removeLinesBetween(as.End(), ifs.Pos())
+		pos, end := as.End(), ifs.Pos()
+		lines := f.file.LineCount()
+		f.removeLinesBetween(ruleErrCheck, pos, end)
+		if f.file.LineCount() != lines {
+			// Comments in between may become a single group, which the
+			// rule adding a space to them considers as a whole.
+			f.changed(ruleErrCheck, span{pos, end})
+		}
 	}
 }
 
@@ -1763,6 +1969,7 @@ func importPath(spec ast.Spec) string {
 func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 	// The std imports in the top group, those which move up to it, and the rest.
 	var std, moved, other []ast.Spec
+	decl := span{d.Pos(), d.End()}
 	// Where the last std import in the top group ends.
 	stdEnd := d.Lparen
 	firstGroup := true
@@ -1851,15 +2058,20 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 		moveImport(spec.(*ast.ImportSpec), pos, pos)
 		// On a line of its own, as go/printer does not align a comment
 		// followed by a token on the same line.
-		f.addNewline(pos)
+		f.addNewline(ruleStdImports, pos)
 	}
 	// Ensure there is an empty line between std imports and other imports.
 	if len(std) > 0 && len(other) > 0 && f.Line(std[len(std)-1].End())+1 >= f.Line(other[0].Pos()) {
-		moveImport(other[0].(*ast.ImportSpec), f.addEmptyLine(other[0].Pos()), other[0].End())
+		moveImport(other[0].(*ast.ImportSpec), f.addEmptyLine(ruleStdImports, other[0].Pos()), other[0].End())
 	}
+	// An import which moves is removed from one line and added to another.
 	resort := len(moved) > 0
-	if f.Extra.GroupImports {
-		resort = f.groupImports(other, stdEnd, d.Rparen) || resort
+	if resort {
+		f.changed(ruleStdImports, decl)
+	}
+	if f.Extra.GroupImports && f.groupImports(other, stdEnd, d.Rparen) {
+		f.changed(ruleGroupImports, decl)
+		resort = true
 	}
 	// Finally, join the imports, keeping std at the top.
 	d.Specs = append(std, other...)
@@ -1873,10 +2085,10 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 // addEmptyLine adds an empty line before an import starting at pos, and returns
 // where the import must now start. That is two bytes later, which any import
 // path has room for, as the newlines may not fit before it without indentation.
-func (f *fumpter) addEmptyLine(pos token.Pos) token.Pos {
+func (f *fumpter) addEmptyLine(r rule, pos token.Pos) token.Pos {
 	pos += 2
-	f.addNewline(pos - 1)
-	f.addNewline(pos)
+	f.addNewline(r, pos-1)
+	f.addNewline(r, pos)
 	return pos
 }
 
@@ -2064,10 +2276,10 @@ func (f *fumpter) groupImportRun(specs []ast.Spec, imps []groupedImport) bool {
 		prevLine, line := f.Line(prevEnd), f.Line(start)
 		switch {
 		case i != split && line > prevLine+1:
-			f.removeLines(prevLine, line-1)
+			f.removeLines(ruleGroupImports, prevLine, line-1)
 			changed = true
 		case i == split && line < prevLine+2:
-			slots[i].start = f.addEmptyLine(start)
+			slots[i].start = f.addEmptyLine(ruleGroupImports, start)
 			changed = true
 		}
 	}
@@ -2099,6 +2311,7 @@ func (f *fumpter) mergeAdjacentFields(fields []*ast.Field) []*ast.Field {
 	var prev *ast.Field // the last field kept
 	return slices.DeleteFunc(fields, func(field *ast.Field) bool {
 		if prev != nil && f.shouldMergeAdjacentFields(prev, field) {
+			f.changed(ruleGroupParams, span{prev.Pos(), field.End()})
 			prev.Names = append(prev.Names, field.Names...)
 			return true
 		}
