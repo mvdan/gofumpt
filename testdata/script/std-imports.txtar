@@ -4,6 +4,9 @@ cmp foo.go foo.go.golden
 exec gofumpt -d foo.go.golden
 ! stdout .
 
+# TODO: the top group's imports shift to make room for a std import moving
+# into it, but their comments stay behind, so the comments in the last
+# declaration of comments.go.golden end up on other imports.
 exec gofumpt -w comments.go
 cmp comments.go comments.go.golden
 
@@ -272,6 +275,16 @@ import (
 	"os"
 	b "bb.dev/q"
 )
+
+// The top group's imports keep their comments when std imports join it.
+import (
+	"image"
+	_ "image/jpeg" // For JPEG decoding
+	_ "image/png"  // For PNG decoding
+
+	"context"
+	"io"
+)
 -- comments.go.golden --
 package p
 
@@ -309,4 +322,14 @@ import (
 	"os"
 	// documents the import sorted below it
 	b "bb.dev/q"
+)
+
+// The top group's imports keep their comments when std imports join it.
+import (
+	"context"
+	"image" // For JPEG decoding
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	// For PNG decoding
 )
