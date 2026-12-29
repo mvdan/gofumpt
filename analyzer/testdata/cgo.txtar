@@ -1,0 +1,17 @@
+-- go.mod --
+module mycorp/mod
+
+go 1.21
+-- cgo.go --
+package a
+
+// Drivers supply the file which cgo generates from this one.
+
+//int one(void) { return 1; } // want "comments which aren't Go directives should start with a whitespace"
+import "C"
+
+// one starts with an empty line. // want +2 "no empty lines at the start or end of a block"
+func one() int {
+
+	return int(C.one())
+}

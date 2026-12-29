@@ -1,0 +1,68 @@
+# Lines such as "}", ")" and empty ones may go away in one place and appear in
+# another. Matching the two would give one fix which adds the code in between
+# and another which removes it, each of which loses or repeats code alone.
+-- struct-composite.go --
+package p
+
+func _() {
+	var a struct {
+	}
+	b := T{1, 2,
+		3}
+}
+-- struct-args.go --
+package p
+
+func f() {
+	type a struct {
+	}
+	c(
+		d, e)
+	g()
+}
+-- group-comment.go --
+package p
+
+var a = 1
+var b = 2
+
+// Exported.
+
+var (
+	c = 3
+)
+-- errcheck-struct.go --
+package p
+
+func f() {
+	a()
+
+	err := b()
+
+	if err != nil {
+		return
+	}
+	c()
+}
+
+type t struct {
+	a int
+}
+
+var x struct {
+	a int
+}
+-- empty-line.go --
+package p
+
+func a() {
+	x()
+
+	{
+		y()
+
+	}
+}
+func b() {
+	z()
+}

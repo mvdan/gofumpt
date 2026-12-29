@@ -1,0 +1,168 @@
+# Moving a node to another line changes the indentation of all its lines but
+# the empty ones, and those within a raw string or general comment.
+# Those lines must not split the change into fixes, each of which gofmt would
+# then format differently.
+-- short-var.go --
+package p
+
+func _() {
+	var x = func() {
+		a()
+
+		b()
+	}
+	_ = x
+}
+-- var-parens.go --
+package p
+
+func _() {
+	var (
+		x = func() {
+			a()
+
+			b()
+
+			c()
+		}
+	)
+	_ = x
+}
+-- nested-func.go --
+package p
+
+func _() {
+	foo(bar(func() {
+		a()
+
+		b()
+	},
+	), x,
+		y)
+}
+-- nested-many.go --
+package p
+
+func _() {
+	foo(bar(1,
+		func() {
+			a()
+
+			b()
+
+			c()
+		},
+	),
+		x, (y))
+	foo(bar(T{
+		a: 1,
+
+		c: 1,
+	},
+		2,
+	),
+		x, (y))
+}
+-- nested-raw-string.go --
+package p
+
+func _() {
+	g.Assert(T{
+		// foo
+		a: `
+raw
+raw2
+`,
+		b: 1,
+
+		// foo
+		c: 1,
+	},
+		2)
+}
+-- composite.go --
+package p
+
+var _ = []T{{
+	a: 1,
+
+	b: 2,
+}, {
+	a: 3,
+},
+	{a: 4},
+}
+-- composite-comment.go --
+package p
+
+func _() {
+	foo(T{
+		A: 1,
+		/*
+		x
+		*/
+
+		B: 2,
+	},
+		x)
+}
+-- parens-raw-string.go --
+package p
+
+func _() {
+	x := (func() {
+		a(`
+R1
+`)
+		c()
+
+		d()
+		a(`
+R2
+`)
+		e()
+
+		f()
+	})
+	_ = x
+}
+-- group-raw-string.go --
+package p
+
+const a = 1
+const b = `
+foo
+
+bar
+`
+
+func f() {}
+-- line-directive.go --
+package p
+
+func _() {
+	x :=
+		func() {
+			a()
+//line foo.go:1
+			b()
+			c()
+		foo:
+			d()
+
+			switch x {
+			case 1:
+
+			// foo
+
+			/*
+				bar
+
+				  baz
+			*/
+
+			default:
+			}
+		}
+	_ = x
+}

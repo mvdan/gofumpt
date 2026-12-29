@@ -1,0 +1,80 @@
+# Removing a pair of parentheses changes how go/printer spaces the operators
+# in between, so the change covers all of the lines from one to the other.
+-- many.go --
+package p
+
+func _() {
+	x := (T{}).
+		Bar(func() {
+			a()
+
+			b()
+			c()
+		}).
+		Baz(1)
+	y := z.(T).x + (a.b(func() {
+		a()
+
+		b()
+
+		c()
+	}).
+		Foo())
+	return (
+	// c
+	a)
+}
+-- elements.go --
+package p
+
+func _() {
+	x := []int{
+		(a.
+			b(1,
+				2)),
+		(f(func() {
+			x()
+
+			y()
+
+			z()
+		})),
+	}
+	f((f(func() {
+		x()
+
+		y()
+
+		z()
+	})), 1)
+	go (func() {
+		x()
+
+		y()
+
+		z()
+	})()
+}
+-- chain.go --
+package p
+
+func _() {
+	x := y + (f.
+		Foo(1).
+		Bar(a + b).
+		Baz(2).
+		End(3))
+}
+-- chain-product.go --
+package p
+
+func _() {
+	x := y * (f.
+		Foo(1).
+		Bar(a+b, 2).
+		Baz(2).
+		Bar(a * b).
+		Baz(4).
+		Bar(a[i+1 : j+2]).
+		End(3)) * z
+}

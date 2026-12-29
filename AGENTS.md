@@ -35,6 +35,21 @@ gofumpt is a fork of `cmd/gofmt`. The split matters when editing:
   used to build it.
 - **gofumpt's own rules**: `format/format.go`, plus the public `format.Source`/`format.File`
   and `format.Options` API.
+- **go/analysis analyzer**: `analyzer`, which reports where `format.Source` would change a file.
+  Its suggested fixes are the hunks of an anchored line diff (`analyzer/diff.go`, adapted from
+  Go's `internal/diff`) between a gofmt-formatted file and gofumpt's output. Two lines only
+  match if they also sit at the same place among the tokens which both versions share,
+  so that no fix moves code past other code.
+  Each rule is a `rule` constant in `format/format.go`, described like its README title, which
+  the analyzer shows as the diagnostic's message. `addNewline` and `removeLines` take the rule
+  and record where it changed the source; a rule which rewrites nodes calls `fumpter.changed`.
+  A rule which changes several places as one must record them in one `changed` call so that
+  their hunks form a single fix, with a span over any code in between which may be indented or
+  spaced again, such as from one removed parenthesis to the other. The same goes for a node
+  which moves to another line, as with `moveNode`. `TestFixes` checks that each fix can be
+  applied alone, with the harder cases in `analyzer/testdata/fixes`, and `FuzzFixes` does the
+  same for arbitrary source.
+  `TestRuleTitles` keeps the constants in step with the README.
 
 `format.File` runs `simplify` (gofmt's `-s`, always on), then walks the AST with
 `astutil.Apply`. `fumpter.applyPre`/`applyPost` implement the rules; a `pre`/`post` wrapper
