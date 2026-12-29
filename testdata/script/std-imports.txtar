@@ -4,9 +4,6 @@ cmp foo.go foo.go.golden
 exec gofumpt -d foo.go.golden
 ! stdout .
 
-# TODO: the top group's imports shift to make room for a std import moving
-# into it, but their comments stay behind, so the comments in the last
-# declaration of comments.go.golden end up on other imports.
 exec gofumpt -w comments.go
 cmp comments.go comments.go.golden
 
@@ -123,10 +120,29 @@ import (
 	"path"
 )
 
+// A std import moves up next to one sharing its line with a non-std import.
+import ("io"; "nodomainmod/q"
+
+	"nodomainmodextra"
+)
+
+// A std import moves up past unindented imports.
+import (
+"embed"
+"foo.com/x"
+"path"
+)
+
 // Separate the groups of unindented imports too.
 import (
 "bytes"
 "foo.local/bar"
+)
+
+// Moving a std import keeps the groups above separate.
+import (
+	"foo.local/bar"
+	"path"
 )
 -- foo.go.golden --
 package p
@@ -235,9 +251,32 @@ import (
 	"path"
 )
 
+// A std import moves up next to one sharing its line with a non-std import.
+import (
+	"io"
+	"nodomainmodextra"
+
+	"nodomainmod/q"
+)
+
+// A std import moves up past unindented imports.
+import (
+	"embed"
+	"path"
+
+	"foo.com/x"
+)
+
 // Separate the groups of unindented imports too.
 import (
 	"bytes"
+
+	"foo.local/bar"
+)
+
+// Moving a std import keeps the groups above separate.
+import (
+	"path"
 
 	"foo.local/bar"
 )
@@ -285,6 +324,39 @@ import (
 	"context"
 	"io"
 )
+
+import (
+	// for go:embed
+	_ "embed"
+	// why we need os
+	"os"
+
+	"bytes"
+	"fmt"
+)
+
+import (
+	"image" /* spans
+	lines */
+	"io"
+
+	"image/gif"
+)
+
+import (
+	"image" /* one */ /* spans
+	lines */
+	"io"
+
+	"image/gif"
+)
+
+// Sorting the top group moves a comment onto a shorter line.
+import (
+	"net/http"
+	"fmt" // printing
+	"foo.com/a"
+)
 -- comments.go.golden --
 package p
 
@@ -327,9 +399,39 @@ import (
 // The top group's imports keep their comments when std imports join it.
 import (
 	"context"
-	"image" // For JPEG decoding
-	_ "image/jpeg"
-	_ "image/png"
+	"image"
+	_ "image/jpeg" // For JPEG decoding
+	_ "image/png"  // For PNG decoding
 	"io"
-	// For PNG decoding
+)
+
+import (
+	"bytes"
+	// for go:embed
+	_ "embed"
+	"fmt"
+	// why we need os
+	"os"
+)
+
+import (
+	"image" /* spans
+	lines */
+	"image/gif"
+	"io"
+)
+
+import (
+	"image" /* one */ /* spans
+	lines */
+	"image/gif"
+	"io"
+)
+
+// Sorting the top group moves a comment onto a shorter line.
+import (
+	"fmt" // printing
+	"net/http"
+
+	"foo.com/a"
 )

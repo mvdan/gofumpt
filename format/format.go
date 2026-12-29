@@ -1761,13 +1761,15 @@ func importPath(spec ast.Spec) string {
 // joinStdImports ensures that all standard library imports are together and at
 // the top of the imports list.
 func (f *fumpter) joinStdImports(d *ast.GenDecl) {
-	var std, other []ast.Spec
+	// The std imports in the top group, those which move up to it, and the rest.
+	var std, moved, other []ast.Spec
 	// Where the last std import in the top group ends.
 	stdEnd := d.Lparen
 	firstGroup := true
 	lastEnd := d.Pos()
-	// The original positions of the std imports which we move up.
-	var movedFrom []token.Pos
+	// Where an import can go above each spec, right after whatever comes before.
+	// Imports which stay put can then keep their positions and comments.
+	above := make([]token.Pos, len(d.Specs))
 
 	prevEnd := d.Lparen
 	for i, spec := range d.Specs {
@@ -1775,9 +1777,20 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 		// ast.SortImports leaves doc comments in place, so spec.Doc may be
 		// stale; find the comments right above the import like go/parser.
 		hasDoc := false
-		if groups := f.commentsBetween(prevEnd, spec.Pos()); len(groups) > 0 {
+		groups := f.commentsBetween(prevEnd, spec.Pos())
+		if len(groups) > 0 {
 			doc := groups[len(groups)-1]
 			hasDoc = f.Line(doc.End())+1 == f.Line(spec.Pos()) && f.Line(doc.Pos()) > f.Line(prevEnd)
+		}
+		above[i] = d.Pos()
+		if i > 0 {
+			above[i] = prevEnd - 1
+		}
+		for _, cg := range groups {
+			if f.Line(cg.Pos()) == f.Line(prevEnd) {
+				// A comment moved by ast.SortImports may seem to end too late.
+				above[i] = min(cg.End(), spec.Pos()) - 1
+			}
 		}
 		prevEnd = spec.End()
 		// An empty line before or after a comment in between ends the group.
@@ -1794,6 +1807,7 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 			lastEnd = spec.End()
 		}
 
+		inTop := firstGroup && len(other) == 0
 		switch {
 		case f.nonStdPath(importPath(spec)),
 
@@ -1805,55 +1819,76 @@ func (f *fumpter) joinStdImports(d *ast.GenDecl) {
 			// places them by position, so never move a commented import.
 			// ast.SortImports may move a comment onto the closing parenthesis,
 			// which go/printer then prints after it, away from the import.
-			(!firstGroup || len(other) > 0) && (hasDoc || spec.Comment != nil && spec.Comment.Pos() < d.Rparen):
+			!inTop && (hasDoc || (spec.Comment != nil && spec.Comment.Pos() < d.Rparen)):
 			other = append(other, spec)
-			continue
-		}
-
-		// If we're moving this std import further up, reset its
-		// position, to avoid breaking comments.
-		if !firstGroup || len(other) > 0 {
-			movedFrom = append(movedFrom, spec.Pos())
-			moveImport(spec, d.Pos(), d.Pos())
-		} else {
+		case inTop:
 			stdEnd = spec.End()
+			std = append(std, spec)
+		default:
+			moved = append(moved, spec)
 		}
-		std = append(std, spec)
 	}
-	// Moving a std import up leaves its line behind with nothing on it,
-	// which go/printer would then print as an empty line,
-	// so drop those lines from the file's line table.
-	// Never drop the line holding the closing parenthesis, as that would pull
-	// whatever follows the declaration onto it; the parenthesis may share a
-	// line with the last import when the group was joined from lone imports.
-	for _, pos := range movedFrom {
-		if line := f.Line(pos); line < f.Line(d.Rparen) {
+	for _, spec := range moved {
+		// Moving a std import up leaves its line behind with nothing on it,
+		// which go/printer would then print as an empty line,
+		// so drop those lines from the file's line table.
+		// Never drop the line holding the closing parenthesis, as that would pull
+		// whatever follows the declaration onto it; the parenthesis may share a
+		// line with the last import when the group was joined from lone imports.
+		if line := f.Line(spec.Pos()); line < f.Line(d.Rparen) {
 			f.file.MergeLine(line)
 		}
+		// Place the import above the first std import sorting after it, or below
+		// them all. ast.SortImports sorts those in the same place.
+		i := slices.IndexFunc(std, func(s ast.Spec) bool { return compareImports(s, spec) > 0 })
+		if i < 0 {
+			i = len(std)
+		}
+		pos := above[i]
+		// Keep above in step with std, which starts out as a prefix of d.Specs.
+		std = slices.Insert(std, i, spec)
+		above = slices.Insert(above, i, pos)
+		moveImport(spec.(*ast.ImportSpec), pos, pos)
+		// On a line of its own, as go/printer does not align a comment
+		// followed by a token on the same line.
+		f.addNewline(pos)
 	}
 	// Ensure there is an empty line between std imports and other imports.
 	if len(std) > 0 && len(other) > 0 && f.Line(std[len(std)-1].End())+1 >= f.Line(other[0].Pos()) {
-		// We add two newlines, as that's necessary in some edge cases.
-		// For example, if the std and non-std imports were together and
-		// without indentation, adding one newline isn't enough. Two
-		// empty lines will be printed as one by go/printer, anyway.
-		f.addNewline(other[0].Pos() - 1)
-		f.addNewline(other[0].Pos())
-		// go/printer resumes at EndPos after a spec, as set by ast.SortImports,
-		// which the first newline above may move onto the empty line.
-		std[len(std)-1].(*ast.ImportSpec).EndPos = token.NoPos
+		moveImport(other[0].(*ast.ImportSpec), f.addEmptyLine(other[0].Pos()), other[0].End())
 	}
-	moved := len(movedFrom) > 0
+	resort := len(moved) > 0
 	if f.Extra.GroupImports {
-		moved = f.groupImports(other, stdEnd, d.Rparen) || moved
+		resort = f.groupImports(other, stdEnd, d.Rparen) || resort
 	}
 	// Finally, join the imports, keeping std at the top.
 	d.Specs = append(std, other...)
 
 	// If we moved any imports to another group, we need to sort them again.
-	if moved {
+	if resort {
 		ast.SortImports(f.fset, f.astFile)
 	}
+}
+
+// addEmptyLine adds an empty line before an import starting at pos, and returns
+// where the import must now start. That is two bytes later, which any import
+// path has room for, as the newlines may not fit before it without indentation.
+func (f *fumpter) addEmptyLine(pos token.Pos) token.Pos {
+	pos += 2
+	f.addNewline(pos - 1)
+	f.addNewline(pos)
+	return pos
+}
+
+// compareImports orders imports by path and name, like [ast.SortImports].
+func compareImports(a, b ast.Spec) int {
+	name := func(spec ast.Spec) string {
+		if name := spec.(*ast.ImportSpec).Name; name != nil {
+			return name.Name
+		}
+		return ""
+	}
+	return cmp.Or(cmp.Compare(importPath(a), importPath(b)), cmp.Compare(name(a), name(b)))
 }
 
 // moveImport sets the positions of an import spec, but not of its comments.
@@ -2032,21 +2067,14 @@ func (f *fumpter) groupImportRun(specs []ast.Spec, imps []groupedImport) bool {
 			f.removeLines(prevLine, line-1)
 			changed = true
 		case i == split && line < prevLine+2:
-			// Two newlines, just like when separating std imports.
-			f.addNewline(start - 1)
-			f.addNewline(start)
-			// Without indentation, the empty line is the newline right
-			// where the previous import ends, so end it one byte sooner.
-			if f.Line(start) < f.Line(prevEnd)+2 {
-				slots[i-1].end--
-			}
+			slots[i].start = f.addEmptyLine(start)
 			changed = true
 		}
 	}
 
 	// Like ast.SortImports, move each import and its comments.
 	for i, imp := range sorted {
-		if imp.spec == specs[i] && imp.spec.End() == slots[i].end {
+		if imp.spec == specs[i] && imp.spec.Pos() == slots[i].start {
 			continue
 		}
 		changed = true
