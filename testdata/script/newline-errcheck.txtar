@@ -60,6 +60,42 @@ func f() {
 		panic(err)
 	}
 }
+
+// Other rules and go/printer may be what turns statements into an error check.
+func g() {
+	var err = Do1()
+
+	if err != nil {
+		panic(err)
+	}
+
+	(err) = Do1()
+
+	if err != nil {
+		panic(err)
+	}
+
+	err = Do1()
+
+	if (err) != nil {
+		panic(err)
+	}
+
+	err = Do1()
+
+	if (err != nil) {
+		panic(err)
+	}
+
+	switch {
+	case true:
+		var err = Do1()
+
+		if err != nil {
+			panic(err)
+		}
+	}
+}
 -- foo.go.golden --
 package p
 
@@ -111,5 +147,36 @@ func f() {
 	n5, err = Do2()
 	if err != nil {
 		panic(err)
+	}
+}
+
+// Other rules and go/printer may be what turns statements into an error check.
+func g() {
+	err := Do1()
+	if err != nil {
+		panic(err)
+	}
+
+	err = Do1()
+	if err != nil {
+		panic(err)
+	}
+
+	err = Do1()
+	if err != nil {
+		panic(err)
+	}
+
+	err = Do1()
+	if err != nil {
+		panic(err)
+	}
+
+	switch {
+	case true:
+		err := Do1()
+		if err != nil {
+			panic(err)
+		}
 	}
 }

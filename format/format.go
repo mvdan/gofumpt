@@ -1151,7 +1151,6 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		}
 
 	case *ast.BlockStmt:
-		f.stmts(node.List)
 		comments := f.commentsBetween(node.Lbrace, node.Rbrace)
 		if len(node.List) == 0 && len(comments) == 0 {
 			f.removeLinesBetween(node.Lbrace, node.Rbrace)
@@ -1227,12 +1226,6 @@ func (f *fumpter) applyPre(c *astutil.Cursor) {
 		}
 
 		f.removeLinesBetween(node.Lbrace, bodyPos)
-
-	case *ast.CaseClause:
-		f.stmts(node.Body)
-
-	case *ast.CommClause:
-		f.stmts(node.Body)
 
 	case *ast.FieldList:
 		comments := f.commentsBetween(node.Pos(), node.End())
@@ -1312,7 +1305,14 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 	switch node := c.Node().(type) {
 	// Measuring and comparing nodes happens as a "post" step, so that
 	// rewrites of their children, such as removed parentheses, are counted.
+	case *ast.BlockStmt:
+		f.stmts(node.List)
+
+	case *ast.CommClause:
+		f.stmts(node.Body)
+
 	case *ast.CaseClause:
+		f.stmts(node.Body)
 		openLine := f.Line(node.Case)
 		closeLine := f.Line(node.Colon)
 		if openLine == closeLine {
@@ -1681,7 +1681,8 @@ func (f *fumpter) stmts(list []ast.Stmt) {
 			!identEqual(as.Lhs[len(as.Lhs)-1], "err") {
 			continue // not ", err :=" nor ", err ="
 		}
-		be, ok := ifs.Cond.(*ast.BinaryExpr)
+		// go/printer drops any parentheses around the condition.
+		be, ok := ast.Unparen(ifs.Cond).(*ast.BinaryExpr)
 		if !ok || ifs.Init != nil || ifs.Else != nil {
 			continue // complex if
 		}
