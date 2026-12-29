@@ -1,0 +1,199 @@
+# Many rules changing nearby lines at once.
+-- decls.go --
+package p
+
+// doc a
+var a = T{
+	x: 1,
+
+	// foo
+	//bar
+	y: (b),
+}
+
+// doc b
+var b = 0755 // foo
+var (
+	// c
+	c = []T{{
+		1,
+
+		2,
+	}, {3},
+		{4}}
+)
+
+// d
+var d struct {
+}
+
+func f() {
+	a()
+}
+func g(a int, b int,
+	c int) (x int, err error) {
+
+	defer (func() {
+		var err = f()
+
+		if err != nil {
+			return
+		}
+
+		//foo
+
+		return
+
+	})()
+	return
+}
+-- imports.go --
+package p
+
+import "a"
+import "b"
+
+//c
+
+import (
+	"github.com/x"
+	"io"
+)
+import _ "embed"
+
+//go:embed foo
+var x string
+var y string
+
+const ()
+
+const (
+	a = iota
+	b
+)
+const c = 0644
+const d = 1
+
+type (
+	x struct {
+		a int
+	}
+)
+type y int
+type z int
+-- stmts.go --
+package p
+
+func _() {
+	var a struct {
+	}
+	var (
+		b = 1
+	)
+	var c = T{1, 2,
+		3}
+	d, err := T{4,
+
+		5,
+	}, f(
+		x, (y))
+
+	//foo
+
+	//{
+	if err != nil {
+
+		return
+
+	}
+	var (
+		e = 2
+	)
+	//foo
+	x(struct {
+	}{}, []T{{1}, {2},
+		{3}}, func() {
+	}, func() {
+
+	})
+}
+-- params.go --
+package p
+
+func f(a,
+	b int, c int) {
+	x := func(a func(
+		x int, y int,
+	), b int) (c int, d int) {
+		return
+	}
+}
+
+func f(a struct{ x int }, b struct {
+	x int // foo
+
+	y int
+}) {
+}
+
+func f(a struct {
+	x struct {
+	}
+	y struct {
+	}
+}) {
+}
+-- blocks.go --
+package p
+
+func _() {
+	if a &&
+		(b) {
+
+		foo()
+
+	}
+	if x(T{1,
+		2}) {
+
+		foo()
+
+	} else {
+
+		//foo
+		bar()
+
+	}
+	if f(struct {
+	}{}) {
+
+		foo()
+	}
+	if a.
+		b {
+
+		foo()
+	}
+	switch {
+
+	case a:
+
+		b
+
+	}
+}
+-- simplify-nested.go --
+package p
+
+var _ = [][][]T{
+	[][]T{
+		[]T{
+			a,
+			b,
+		},
+		[]T{
+			c,
+			d,
+		},
+	},
+}

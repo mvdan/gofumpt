@@ -767,6 +767,36 @@ For `gofumpt` to be used in Zed, you need to set the `gofumpt` option in the LSP
 }
 ```
 
+### Analyzer
+
+The `mvdan.cc/gofumpt/analyzer` package provides gofumpt as an analyzer for
+[go/analysis](https://pkg.go.dev/golang.org/x/tools/go/analysis),
+reporting each change which gofumpt would make along with a suggested fix.
+Each diagnostic names the rule behind the change, such as
+"no empty lines at the start or end of a block".
+For example, to build it as a standalone tool:
+
+```go
+package main
+
+import (
+	"golang.org/x/tools/go/analysis/singlechecker"
+
+	"mvdan.cc/gofumpt/analyzer"
+)
+
+func main() { singlechecker.Main(analyzer.Analyzer) }
+```
+
+The Go version and module path come from each package's module,
+and the [extra rules](#extra-rules-behind--extra) are enabled via the `-extra` flag,
+such as `-extra=group_params`.
+With `go vet -vettool`, which needs `unitchecker` rather than `singlechecker`,
+the flags are prefixed with the analyzer's name, such as `-gofumpt.extra`.
+
+Files which are not formatted with `gofmt` are skipped, as are generated files.
+Changes to files using cgo are reported without a suggested fix.
+
 ### Roadmap
 
 This tool is a place to experiment. In the long term, the features that work

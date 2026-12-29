@@ -1,0 +1,63 @@
+# Removing the empty lines before an error check can join the comments in
+# between into one group, which the rule adding a space to comments considers
+# as a whole. Removing only some of those lines would give other groups.
+#
+# The rule also applies once another rule rewrites either statement,
+# and each of the two fixes must still stand alone.
+-- directive-text.go --
+package p
+
+func _() {
+	err := f()
+
+	//hello there
+	// more text
+
+	//nolint:errcheck
+	if err != nil {
+		return
+	}
+}
+-- code-text.go --
+package p
+
+func _() {
+	err := f()
+	//hello there
+	// more text
+
+	//{
+	if err != nil {
+		return
+	}
+}
+-- short-var.go --
+package p
+
+func _() {
+	var err = f()
+
+	if err != nil {
+		return
+	}
+}
+-- parens-cond.go --
+package p
+
+func _() {
+	err := f()
+
+	if (err) != nil {
+		return
+	}
+}
+-- parens-assign.go --
+package p
+
+func _() {
+	(err) = f()
+
+	if err != nil {
+		return
+	}
+}
