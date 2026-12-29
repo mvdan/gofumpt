@@ -65,7 +65,7 @@ string-based `Set` so adding or removing one doesn't break Go API users.
 - Tests are `testscript` archives in `testdata/script/*.txtar` (`RequireExplicitExec` is on, so
   commands need `exec`). The fuzz corpus is seeded from the `.go` files inside them.
 - A new or changed rule needs a testscript and a README entry under "Added rules" (or
-  "Extra rules behind `-extra`") in the same commit.
+  "Extra rules behind `-extra`") in the same commit, plus a `rule` constant matching its title.
 
 ## Fuzz failures
 
