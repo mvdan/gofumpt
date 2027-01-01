@@ -337,3 +337,13 @@ var unnamedFixes = map[string]bool{
 	// a spec on the next line, unlike go/printer, which is not a rule.
 	"decl-group-many/keyword-comment.go": true,
 }
+
+// TestHermetic checks that the analyzer does not read environment variables
+// while running, which go test -debug-vethermetic reports as non-hermetic.
+// GOFUMPT_SPLIT_LONG_LINES is read once at package initialization instead.
+func TestHermetic(t *testing.T) {
+	t.Setenv("GOFUMPT_SPLIT_LONG_LINES", "on")
+	src := []byte("package p\n\nfunc _() {\n\tif err := f(argument1, argument2, argument3, argument4, argument5, argument6, argument7, argument8, argument9, argument10); err != nil {\n\t\tpanic(err)\n\t}\n}\n")
+	_, diags := diagnose(t, src, format.Options{LangVersion: "go1.18"})
+	qt.Assert(t, qt.HasLen(diags, 0))
+}
