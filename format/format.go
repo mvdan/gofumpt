@@ -150,6 +150,12 @@ func (e *Extra) Set(v string) error {
 
 func (e *Extra) IsBoolFlag() bool { return true }
 
+// splitLongLines reports whether the experimental splitLongLine is enabled via
+// GOFUMPT_SPLIT_LONG_LINES=on. It is read once at package initialization so
+// that formatting, and the go/analysis analyzer in particular, does not read
+// the environment while analyzing code.
+var splitLongLines = os.Getenv("GOFUMPT_SPLIT_LONG_LINES") == "on"
+
 // Source formats src in gofumpt's format, assuming that src holds a valid Go
 // source file.
 func Source(src []byte, opts Options) ([]byte, error) {
@@ -220,7 +226,7 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 
 		minSplitFactor: 0.4,
 		commentTexts:   make(map[*ast.Comment]string),
-		splitLongLines: os.Getenv("GOFUMPT_SPLIT_LONG_LINES") == "on",
+		splitLongLines: splitLongLines,
 	}
 	if src != nil {
 		// Before any rule moves lines or rewrites nodes.
@@ -576,7 +582,7 @@ type fumpter struct {
 	minSplitFactor float64
 
 	// splitLongLines turns on the experimental splitLongLine via
-	// GOFUMPT_SPLIT_LONG_LINES=on. Read once, as it is checked for every node.
+	// GOFUMPT_SPLIT_LONG_LINES=on. See the package variable of the same name.
 	splitLongLines bool
 
 	// parentFuncTypes is a stack of parent function types,

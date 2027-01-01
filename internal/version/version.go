@@ -41,17 +41,20 @@ func gofumptVersion() string {
 	return mod.Version
 }
 
-func goVersion() string {
+// goVersion is the Go version reported by String. It is read once at package
+// initialization so that formatting, and the go/analysis analyzer in
+// particular, does not read the environment while analyzing code.
+var goVersion = func() string {
 	// For the tests, as we don't want the Go version to change over time.
 	if testVersion := os.Getenv("GO_VERSION_TEST"); testVersion != "" {
 		return testVersion
 	}
 	return runtime.Version()
-}
+}()
 
 func String(injected string) string {
 	if injected != "" {
-		return fmt.Sprintf("%s (%s)", injected, goVersion())
+		return fmt.Sprintf("%s (%s)", injected, goVersion)
 	}
-	return fmt.Sprintf("%s (%s)", gofumptVersion(), goVersion())
+	return fmt.Sprintf("%s (%s)", gofumptVersion(), goVersion)
 }
