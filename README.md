@@ -88,6 +88,8 @@ func foo() {
 }
 ```
 
+Upstream: [golang/go#6996](https://github.com/golang/go/issues/6996)
+
 </details>
 
 **Functions should separate `) {` where the indentation helps readability**
@@ -122,6 +124,8 @@ func bar(s string,
 	println("bar")
 }
 ```
+
+Upstream: [golang/go#11423](https://github.com/golang/go/issues/11423), which recommends this layout
 
 </details>
 
@@ -181,6 +185,8 @@ var matrix = [][]int{
 }
 ```
 
+Upstream: [golang/go#10570](https://github.com/golang/go/issues/10570), [golang/go#34582](https://github.com/golang/go/issues/34582)
+
 </details>
 
 **Multi-line call arguments should not seem to close the outer call**
@@ -206,6 +212,8 @@ var _ = foo(x, y,
 	z,
 )
 ```
+
+Upstream: [golang/go#16371](https://github.com/golang/go/issues/16371) (related)
 
 </details>
 
@@ -257,6 +265,8 @@ import (
 )
 ```
 
+Upstream: [golang/go#37719](https://github.com/golang/go/issues/37719), [golang/go#27365](https://github.com/golang/go/issues/27365) (declined)
+
 </details>
 
 **Short case clauses should take a single line**
@@ -300,6 +310,8 @@ func bar() {
 	println("multiline bar")
 }
 ```
+
+Upstream: [golang/go#22337](https://github.com/golang/go/issues/22337) (declined)
 
 </details>
 
@@ -395,6 +407,8 @@ const perm = 0755
 const perm = 0o755
 ```
 
+Upstream: [golang/go#33363](https://github.com/golang/go/issues/33363)
+
 </details>
 
 **Comments which aren't Go directives should start with a whitespace**
@@ -414,6 +428,8 @@ func Foo() {}
 // Foo is awesome.
 func Foo() {}
 ```
+
+Upstream: [golang/go#30540](https://github.com/golang/go/issues/30540) (declined)
 
 </details>
 
@@ -444,6 +460,8 @@ var _ = map[string]string{
 	"foo": "bar",
 }
 ```
+
+Upstream: [golang/go#23143](https://github.com/golang/go/issues/23143) (declined)
 
 </details>
 
@@ -479,6 +497,8 @@ type ZeroFields struct {
 }
 ```
 
+Upstream: [golang/go#18264](https://github.com/golang/go/issues/18264) (related)
+
 </details>
 
 **Definitely useless parentheses should be removed**
@@ -499,6 +519,8 @@ var _ = f(3)
 
 Parentheses around binary or unary expressions, as well as around types
 which require them (such as `chan (<-chan T)`), are kept as is.
+
+Upstream: [golang/go#26706](https://github.com/golang/go/issues/26706) (related)
 
 </details>
 
@@ -562,6 +584,8 @@ func Foo() (err error) {
 }
 ```
 
+Upstream: [golang/go#28160](https://github.com/golang/go/issues/28160) (declined)
+
 </details>
 
 **Multi-line function calls with the opening parenthesis at the end of a line
@@ -617,6 +641,8 @@ It defaults to the module path, shortened to the prefix it shares with the
 modules in `go.work`, if any. A group with a comment on its own line is left
 alone. While the rule is tried out, it must be listed by name, as in
 `-extra=group_imports`.
+
+Upstream: [golang/go#9922](https://github.com/golang/go/issues/9922) (declined)
 
 </details>
 
