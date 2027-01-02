@@ -65,6 +65,68 @@ type T struct {
 	Bar struct { // comment
 	}
 }
+
+// Keys should not follow a multi-line composite literal on its closing line.
+var _ = Query{Types: &Types{List: []Type{{
+	Name: "foo",
+}}}, Expr: &Expr{Or: &Or{
+	Left: 1,
+}}, Limit: 3}
+
+var _ = map[string]T{"a": {
+	F: 0,
+}, "b": {
+	F: 1,
+}}
+
+var _ = []T{
+	{name: "first", in: []int{
+		1, 2,
+	}, want: 3},
+	{name: "already split before the last key", in: []int{
+		1, 2,
+	},
+	want: 3},
+	{name: "a last element may share a line", in: []int{
+		1, 2,
+	}},
+}
+
+var _ = T{A: 1, /* before */ B: []int{
+	1, 2,
+}, /* after */ C: 3}
+
+// Comments before a comma belong to the element before it.
+var _ = T{A: 30 /* seconds */, B: []int{
+	1, 2,
+}/* ints */, /* after */ C: 3}
+
+var _ = T{B: []int{
+	1, 2,
+}, // trailing
+C: 3}
+
+// The printer splits the function body and the struct type.
+var _ = T{A: []func(){func() { first(); second(); third(); fourth(); fifth(); sixth() }}, B: 2}
+var _ = T{A: []any{struct{ a int; b string }{1, "x"}}, B: 2}
+
+var _ = T{A: 1, B: []int{ // only a comment
+}, C: 3}
+
+// This function body stays on a single line.
+var _ = T{A: []func(){func() { first() }}, B: 2}
+
+// Other multi-line values are left alone, as are elements without keys.
+var _ = T{A: func() {
+	first()
+}, B: f(
+	1,
+), C: `
+`, D: 4}
+
+var _ = []any{[]int{
+	1, 2,
+}, nil}
 -- foo.go.golden --
 package p
 
@@ -125,3 +187,111 @@ type T struct {
 	Bar struct { // comment
 	}
 }
+
+// Keys should not follow a multi-line composite literal on its closing line.
+var _ = Query{
+	Types: &Types{List: []Type{{
+		Name: "foo",
+	}}},
+	Expr: &Expr{Or: &Or{
+		Left: 1,
+	}},
+	Limit: 3,
+}
+
+var _ = map[string]T{
+	"a": {
+		F: 0,
+	},
+	"b": {
+		F: 1,
+	},
+}
+
+var _ = []T{
+	{
+		name: "first",
+		in: []int{
+			1, 2,
+		},
+		want: 3,
+	},
+	{
+		name: "already split before the last key",
+		in: []int{
+			1, 2,
+		},
+		want: 3,
+	},
+	{name: "a last element may share a line", in: []int{
+		1, 2,
+	}},
+}
+
+var _ = T{
+	A: 1,
+	/* before */ B: []int{
+		1, 2,
+	},
+	/* after */ C: 3,
+}
+
+// Comments before a comma belong to the element before it.
+var _ = T{
+	A: 30, /* seconds */
+	B: []int{
+		1, 2,
+	}, /* ints */
+	/* after */ C: 3,
+}
+
+var _ = T{
+	B: []int{
+		1, 2,
+	}, // trailing
+	C: 3,
+}
+
+// The printer splits the function body and the struct type.
+var (
+	_ = T{
+		A: []func(){func() {
+			first()
+			second()
+			third()
+			fourth()
+			fifth()
+			sixth()
+		}},
+		B: 2,
+	}
+	_ = T{
+		A: []any{struct {
+			a int
+			b string
+		}{1, "x"}},
+		B: 2,
+	}
+)
+
+var _ = T{
+	A: 1,
+	B: []int{ // only a comment
+	},
+	C: 3,
+}
+
+// This function body stays on a single line.
+var _ = T{A: []func(){func() { first() }}, B: 2}
+
+// Other multi-line values are left alone, as are elements without keys.
+var _ = T{A: func() {
+	first()
+}, B: f(
+	1,
+), C: `
+`, D: 4}
+
+var _ = []any{[]int{
+	1, 2,
+}, nil}

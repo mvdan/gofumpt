@@ -172,6 +172,12 @@ var matrix = [][]int{
 		3,
 	},
 }
+
+// A keyed element with a multi-line composite literal should not share lines
+// with the elements around it, unless it is the last one.
+var test = Test{name: "foo", in: []int{
+	1, 2,
+}, want: 3}
 ```
 
 ```go
@@ -186,6 +192,14 @@ var matrix = [][]int{
 	{
 		3,
 	},
+}
+
+var test = Test{
+	name: "foo",
+	in: []int{
+		1, 2,
+	},
+	want: 3,
 }
 ```
 

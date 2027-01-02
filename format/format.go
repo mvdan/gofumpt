@@ -1313,13 +1313,15 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			// doesn't have elements
 			break
 		}
+		// The loop below misses line breaks which follow a comment.
+		newlineAroundElems := f.splitKeyedLits(node)
+
 		openLine := f.Line(node.Lbrace)
 		if openLine == f.Line(node.Rbrace) {
 			// all in a single line
 			break
 		}
 
-		newlineAroundElems := false
 		newlineBetweenElems := false
 		lastEnd := node.Lbrace
 		lastLine := openLine
@@ -1445,6 +1447,62 @@ func (f *fumpter) applyPost(c *astutil.Cursor) {
 			lastEnd = decl.End()
 		}
 	}
+}
+
+// splitKeyedLits starts each keyed element whose value is a multi-line composite
+// literal on its own line, as well as the element after it, whose key is easy to
+// miss after a closing brace. The last element may stay on the previous one's line.
+// It reports whether there were any such elements.
+func (f *fumpter) splitKeyedLits(node *ast.CompositeLit) bool {
+	found := false
+	for i, elem := range node.Elts[:len(node.Elts)-1] {
+		kv, _ := elem.(*ast.KeyValueExpr)
+		if kv == nil || !f.isMultilineComposite(kv.Value) {
+			continue
+		}
+		found = true
+		if i > 0 {
+			f.splitElems(node.Elts[i-1], elem)
+		}
+		f.splitElems(elem, node.Elts[i+1])
+	}
+	return found
+}
+
+// splitElems adds a newline between two consecutive elements on the same line.
+// Comments after the comma stay with the second element. Without the source,
+// the comma's position is unknown, so all comments stay with the first.
+func (f *fumpter) splitElems(elem1, elem2 ast.Expr) {
+	end, pos := elem1.End(), elem2.Pos()
+	if f.Line(end) != f.Line(pos) {
+		return
+	}
+	for _, group := range f.commentsBetween(end, pos) {
+		if f.src != nil && bytes.IndexByte(f.src[f.Offset(end):f.Offset(group.Pos())], ',') >= 0 {
+			pos = group.Pos()
+			break
+		}
+	}
+	f.addNewline(pos)
+}
+
+// isMultilineComposite reports whether expr is a composite literal, or a pointer
+// to one, whose braces are printed on different lines.
+func (f *fumpter) isMultilineComposite(expr ast.Expr) bool {
+	comp := isComposite(expr)
+	if comp == nil {
+		return false
+	}
+	if f.Line(comp.Lbrace) != f.Line(comp.Rbrace) {
+		return true
+	}
+	// go/printer may split function bodies which the source does not.
+	for node := range ast.Preorder(comp) {
+		if lit, _ := node.(*ast.FuncLit); lit != nil && !f.printsOnOneLine(lit) {
+			return true
+		}
+	}
+	return false
 }
 
 // splitNestedArg starts a multi-line call or composite literal argument on its
