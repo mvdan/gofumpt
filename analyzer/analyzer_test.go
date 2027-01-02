@@ -115,6 +115,16 @@ func TestManyChanges(t *testing.T) {
 	qt.Assert(t, qt.DeepEquals(messages, []string{"formatting differs from gofumpt's"}))
 }
 
+// TestEnvironment checks that the analyzer does not read the environment,
+// as drivers cache its results and may reject it otherwise.
+func TestEnvironment(t *testing.T) {
+	t.Setenv("GO_VERSION_TEST", "go1.2.3")
+	_, diags := diagnose(t, []byte("package p\n\n//gofumpt:diagnose\n"), format.Options{})
+	qt.Assert(t, qt.HasLen(diags, 1))
+	got := string(diags[0].SuggestedFixes[0].TextEdits[0].NewText)
+	qt.Assert(t, qt.Not(qt.StringContains(got, "go1.2.3")))
+}
+
 // TestEdits checks the edits of each fix, which are as small as they can be.
 func TestEdits(t *testing.T) {
 	tests := []struct {
