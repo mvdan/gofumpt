@@ -15,7 +15,6 @@ import (
 	"go/parser"
 	"go/token"
 	goversion "go/version"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -206,9 +205,7 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 		src:     src,
 		Options: opts,
 
-		minSplitFactor: 0.4,
-		commentTexts:   make(map[*ast.Comment]string),
-		splitLongLines: os.Getenv("GOFUMPT_SPLIT_LONG_LINES") == "on",
+		commentTexts: make(map[*ast.Comment]string),
 	}
 	if src != nil {
 		// Before any rule moves lines or rewrites nodes.
@@ -219,40 +216,13 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 	// After dropping comments, as a declaration group may be left empty.
 	simplify(file)
 
-	var topFuncType *ast.FuncType
 	pre := func(c *astutil.Cursor) bool {
 		f.applyPre(c)
 		switch node := c.Node().(type) {
 		case *ast.FuncDecl:
-			topFuncType = node.Type
 			f.parentFuncTypes = append(f.parentFuncTypes, node.Type)
 		case *ast.FuncLit:
 			f.parentFuncTypes = append(f.parentFuncTypes, node.Type)
-		case *ast.FieldList:
-			ft, _ := c.Parent().(*ast.FuncType)
-			if ft == nil || ft != topFuncType {
-				break
-			}
-
-			// For top-level function declaration parameters,
-			// require the line split to be longer.
-			// This avoids func lines which are a bit too short,
-			// and allows func lines which are a bit longer.
-			//
-			// We don't just increase longLineLimit,
-			// as we still want splits at around the same place.
-			if ft.Params == node {
-				f.minSplitFactor = 0.6
-			}
-
-			// Don't split result parameters into multiple lines,
-			// as that can be easily confused for input parameters.
-			// TODO: consider the same for single-line func calls in
-			// if statements.
-			// TODO: perhaps just use a higher factor, like 0.8.
-			if ft.Results == node {
-				f.minSplitFactor = 1000
-			}
 		case *ast.BlockStmt:
 			f.blockLevel++
 		}
@@ -261,14 +231,10 @@ func fileWithSource(fset *token.FileSet, file *ast.File, src []byte, opts Option
 	post := func(c *astutil.Cursor) bool {
 		f.applyPost(c)
 
-		// Reset minSplitFactor and blockLevel.
-		switch node := c.Node().(type) {
+		// Reset parentFuncTypes and blockLevel.
+		switch c.Node().(type) {
 		case *ast.FuncDecl, *ast.FuncLit:
 			f.parentFuncTypes = f.parentFuncTypes[:len(f.parentFuncTypes)-1]
-		case *ast.FuncType:
-			if node == topFuncType {
-				f.minSplitFactor = 0.4
-			}
 		case *ast.BlockStmt:
 			f.blockLevel--
 		}
@@ -471,10 +437,6 @@ func (f *fumpter) formatDocComment(group *ast.CommentGroup, next token.Pos) {
 // may be collapsed onto a single line.
 const shortLineLimit = 60
 
-// Single-line nodes which take over this many bytes, and could easily be split
-// into two lines of at least its minSplitFactor factor, may be split.
-const longLineLimit = 100
-
 var rxOctalInteger = regexp.MustCompile(`\A0[0-7_]+\z`)
 
 type fumpter struct {
@@ -492,12 +454,6 @@ type fumpter struct {
 	// It is used to approximate the levels of indentation a line will end
 	// up with.
 	blockLevel int
-
-	minSplitFactor float64
-
-	// splitLongLines turns on the experimental splitLongLine via
-	// GOFUMPT_SPLIT_LONG_LINES=on. Read once, as it is checked for every node.
-	splitLongLines bool
 
 	// parentFuncTypes is a stack of parent function types,
 	// used to determine return type information when clothing naked returns.
@@ -930,8 +886,6 @@ func isIdentPath(expr ast.Expr) bool {
 }
 
 func (f *fumpter) applyPre(c *astutil.Cursor) {
-	f.splitLongLine(c)
-
 	switch node := c.Node().(type) {
 	case *ast.File:
 		// Do this before the joining below, which compares line spans.
@@ -1541,82 +1495,6 @@ func (f *fumpter) closesOnOwnLine(expr ast.Expr) bool {
 	// go/printer joins the closing token if all elements are on the opening line.
 	lastLine := f.Line(elems[len(elems)-1].End() - 1)
 	return f.Line(opening) < lastLine && lastLine < f.Line(closing)
-}
-
-func (f *fumpter) splitLongLine(c *astutil.Cursor) {
-	if !f.splitLongLines {
-		return
-	}
-	node := c.Node()
-	if node == nil {
-		return
-	}
-
-	newlinePos := node.Pos()
-	start := f.Position(node.Pos())
-	end := f.Position(node.End())
-
-	// If the node is already split in multiple lines, there's nothing to do.
-	if start.Line != end.Line {
-		return
-	}
-
-	// Only split at the start of the current node if it's part of a list.
-	if _, ok := c.Parent().(*ast.BinaryExpr); ok {
-		// Chains of binary expressions are considered lists, too.
-	} else if c.Index() >= 0 {
-		// For the rest of the nodes, we're in a list if c.Index() >= 0.
-	} else {
-		return
-	}
-
-	// Like in printLength, add an approximation of the indentation level.
-	// Since any existing tabs were already counted as one column, multiply
-	// the level by 7.
-	startCol := start.Column + f.blockLevel*7
-	endCol := end.Column + f.blockLevel*7
-
-	// If this is a composite literal,
-	// and we were going to insert a newline before the entire literal,
-	// insert the newline before the first element instead.
-	// Since we'll add a newline after the last element too,
-	// this format is generally going to be nicer.
-	if comp := isComposite(node); comp != nil && len(comp.Elts) > 0 {
-		newlinePos = comp.Elts[0].Pos()
-	}
-
-	// If this is a function call,
-	// and we were to add a newline before the first argument,
-	// prefer adding the newline before the entire call.
-	// End-of-line parentheses aren't very nice, as we don't put their
-	// counterparts at the start of a line too.
-	// We do this by using the average of the two starting positions.
-	if call, _ := node.(*ast.CallExpr); call != nil && len(call.Args) > 0 {
-		first := f.Position(call.Args[0].Pos())
-		startCol += (first.Column - start.Column) / 2
-	}
-
-	// If the start position is too short, we definitely won't split the line.
-	if startCol <= shortLineLimit {
-		return
-	}
-
-	lineEnd := f.Position(f.lineEnd(start.Line))
-
-	// firstLength and secondLength are the split line lengths, excluding
-	// indentation. firstLength is negative if the node was just moved to
-	// a new line, as it has no indentation yet.
-	firstLength := start.Column - f.blockLevel
-	secondLength := lineEnd.Column - start.Column
-
-	// If the line ends past the long line limit,
-	// and both splits are estimated to take at least minSplitFactor of the limit,
-	// then split the line.
-	minSplitLength := int(f.minSplitFactor * longLineLimit)
-	if endCol > longLineLimit &&
-		firstLength >= minSplitLength && secondLength >= minSplitLength {
-		f.addNewline(newlinePos)
-	}
 }
 
 // canRemoveParens reports whether the parentheses around node are definitely

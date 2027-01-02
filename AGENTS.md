@@ -38,12 +38,12 @@ gofumpt is a fork of `cmd/gofmt`. The split matters when editing:
 
 `format.File` runs `simplify` (gofmt's `-s`, always on), then walks the AST with
 `astutil.Apply`. `fumpter.applyPre`/`applyPost` implement the rules; a `pre`/`post` wrapper
-tracks contextual state (`blockLevel`, `parentFuncTypes`, `minSplitFactor` for func params vs results).
+tracks contextual state (`blockLevel`, `parentFuncTypes`).
 
 Most rules do not rewrite syntax — they move newlines. A `fumpter` holds the `token.File` and
 manipulates line offsets directly (`addNewline`, `removeLines`, `removeLinesBetween`, `lineEnd`),
 since `go/printer` derives blank lines from the fset. `printLength` renders a node to count bytes
-for the `shortLineLimit` / `longLineLimit` / `minSplitFactor` heuristics.
+for the `shortLineLimit` heuristic.
 
 Behavior can depend on `Options.LangVersion` (e.g. `0o` octal literals need go1.13) and
 `Options.ModulePath` (deciding what counts as a std import). The CLI derives both from the
