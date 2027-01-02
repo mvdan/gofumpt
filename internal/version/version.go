@@ -41,10 +41,13 @@ func gofumptVersion() string {
 	return mod.Version
 }
 
+// testGoVersion is for the tests, as we don't want the Go version to change
+// over time. Read at init, as the analyzer must not read the environment.
+var testGoVersion = os.Getenv("GO_VERSION_TEST")
+
 func goVersion() string {
-	// For the tests, as we don't want the Go version to change over time.
-	if testVersion := os.Getenv("GO_VERSION_TEST"); testVersion != "" {
-		return testVersion
+	if testGoVersion != "" {
+		return testGoVersion
 	}
 	return runtime.Version()
 }
